@@ -28,7 +28,8 @@
   #levels button.won { background: #dcebd3; border-color: #a9c79b; color: var(--accent); }
   #levels button.cur { border: 2px solid var(--accent); color: var(--ink); font-weight: 700; }
   #levels button:disabled { opacity: .35; cursor: default; }
-  #rulesBtn { flex: 0 0 auto; height: 30px; padding: 0 12px; border-radius: 15px; border: 1.5px solid var(--line); background: var(--card); font-size: 14px; }
+  .pill { flex: 0 0 auto; height: 30px; padding: 0 10px; border-radius: 15px; border: 1.5px solid var(--line); background: var(--card); font-size: 13.5px; }
+  #langBtn { padding: 0 8px; color: var(--soft); font-weight: 600; letter-spacing: .3px; }
   #title { font-size: 20px; margin: 8px 0 2px; font-weight: 700; letter-spacing: .1px; }
   #hint { margin: 0; color: var(--soft); font-size: 14.5px; line-height: 1.35; }
   #sky { display: flex; align-items: center; gap: 4px; margin: 6px 0 2px; min-height: 30px; }
@@ -83,7 +84,7 @@
 <div id="app">
   <div id="selftest" hidden></div>
   <header id="head">
-    <div class="top"><nav id="levels" aria-label="Уровни"></nav><button id="rulesBtn">Правила</button></div>
+    <div class="top"><nav id="levels" aria-label="Уровни"></nav><button id="langBtn" class="pill" aria-label="English">EN</button><button id="rulesBtn" class="pill">Правила</button></div>
     <div id="title"></div>
     <p id="hint"></p>
     <div id="sky" aria-label="Ходы до вечера"></div>
@@ -100,8 +101,8 @@
 </div>
 <div id="overlay" hidden></div>
 <details id="host">
-  <summary>Для ведущего теста</summary>
-  <div><label>Тестер: <input id="tester" placeholder="номер: Т1, Т2…" autocomplete="off"></label></div>
+  <summary id="hostSum">Для ведущего теста</summary>
+  <div><label><span id="testerLbl">Тестер:</span> <input id="tester" placeholder="номер: Т1, Т2…" autocomplete="off"></label></div>
   <div><button id="copy">Скопировать журнал</button><button id="unlock">Открыть все уровни</button><button id="wipe">Стереть журнал</button><span id="hostmsg"></span></div>
   <textarea id="dump" hidden readonly></textarea>
   <p id="question"></p>
@@ -142,7 +143,86 @@
   const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const q = new URLSearchParams(location.search), FORCED = (q.get('off') || '').split(',').filter(Boolean);
   const SELFTEST = q.get('selftest') === '1', NOCARD = q.get('card') === '0' || SELFTEST;
-  const nameOf = m => String(R.moveName(m)), mech = id => R.MECHANICS.find(m => m.id === id);
+  const nameOf = m => String(R.moveName(m)), mechRu = id => R.MECHANICS.find(m => m.id === id);
+
+  // --- язык: ?lang=ru|en, затем выбор на странице (localStorage), затем язык браузера.
+  // Тексты rules.js и levels.js переводятся здесь по id уровня и механики; имена ходов (журнал, GAME) остаются русскими.
+  const LANG_KEY = 'pipeline-game:lang';
+  let LANG = (() => { const u = q.get('lang'); if (u === 'ru' || u === 'en') return u;
+    try { const v = localStorage.getItem(LANG_KEY); if (v === 'ru' || v === 'en') return v; } catch (e) { /* без памяти — по браузеру */ }
+    return /^ru/i.test(navigator.language || '') ? 'ru' : 'en'; })();
+  const ruMoves = n => n % 10 === 1 && n % 100 !== 11 ? 'ход' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'хода' : 'ходов';
+  const EN_MECH = {
+    otpil: { name: 'Living Hedge', rule: 'The hedge grows by itself: every move each shoot grows one cell the way its bud points; if the way is blocked, it skips the move and turns clockwise. Tap a branch: everything past the cut withers, and from the next move two new shoots grow out of the cut, across the branch. Keep the hedge off the beds until evening.' },
+    sgon: { name: 'Frost', rule: 'Tap soil or a bed next to frost: frost from the neighbouring cells is swept onto it, two layers at most. Shoots can\'t grow into frost, a thaw melts one layer, and by evening the beds must be frost-free.' },
+    podpor: { name: 'Surge', rule: 'Each blocked shoot gives its growth to the longest shoot that grew this move: that shoot grows on along its bud, one extra cell per blocked shoot, while the way ahead is free (the edge of the field counts as blocked). If no shoot grew, the extra growth is lost.' },
+  };
+  const EN_LV = {
+    first: { title: 'First Cut', hint: 'The dashed line shows where a shoot will grow. See where the shoots from a cut will go.' },
+    three: { title: 'Three Shoots', hint: 'Three shoots, one cut per move: which one will reach a bed first?' },
+    frost: { title: 'Frost on the Bed', hint: 'Look at what the frost does to the shoot above the bed.' },
+    thin: { title: 'Thin Frost Melts', hint: 'A thaw comes after the first move: which frost will melt on its own, and which will stay?' },
+    stuck: { title: 'Blocked', hint: 'Watch the “+1” mark: whose growth does the longest shoot take?' },
+    extra: { title: 'One More Blocked', hint: 'See how many shoots get blocked and who gets their growth.' },
+    cutfrost: { title: 'Frost by the Cut', hint: 'See where the shoots from a cut will go and what will block them.' },
+    sweep: { title: 'Where to Sweep', hint: 'Frost in front of a shoot stops it — but who gets its growth?' },
+  };
+  const EN_CARDS = {
+    otpil: { title: 'The hedge grows by itself', items: [
+      ['bud', 'Every move a shoot grows one cell the way its bud points. If blocked, it turns.'],
+      ['ghost', 'A pale bud shows where it will grow if you wait.'],
+      ['cut', 'Tap a branch: everything past the cut withers, and two new shoots grow out sideways.'],
+      ['danger', 'Keep the hedge off the beds until evening.'] ] },
+    sgon: { title: 'Frost', items: [
+      ['frost1', 'Shoots can\'t grow into frost — it holds them back.'],
+      ['sweep', 'Tap a cell next to frost to sweep the frost onto it. Two layers at most.'],
+      ['frost2', 'By evening the beds must be frost-free. A drop under a sun is a thaw: it melts one layer.'] ] },
+    podpor: { title: 'Surge', items: [
+      ['turn', 'When a shoot is blocked, the longest shoot that grew takes its growth…'],
+      ['amber', '…and grows further. The amber bud and “+1” show how far.'] ] },
+  };
+  const TX = {
+    ru: { name: R.NAME, question: R.QUESTION, mech: mechRu, lvl: lv => lv, cards: CARDS, why: st => R.why(st),
+      rules: 'Правила', levels: 'Уровни', level: n => `Уровень ${n}`, sky: n => `До вечера ходов: ${n}`, board: 'Огород',
+      undo: '↶ Отменить', undoAria: 'Отменить ход', wait: 'Ждать', restart: '↻ Заново', restartAria: 'Начать заново',
+      win: 'Вечер. Грядки чистые!', solved: n => `Пройдено за ${n} ${ruMoves(n)}.`, last: ' Это был последний уровень — спасибо, что сыграли!',
+      next: 'Дальше', again: 'Ещё раз', undoMove: 'Отменить ход', rule: 'Правило', newRule: 'Новое правило', gotIt: 'Понятно',
+      rulesTitle: 'правила', onField: 'Что на поле', play: 'Играть',
+      legend: { bud: 'почка — куда побег растёт', ghost: 'бледная почка — куда вырастет, если ждать', danger: 'красная рамка — грядка в опасности', sun: 'солнышки — ходы до вечера',
+        frost1: 'иней в 1 слой', frost2: 'иней в 2 слоя', sweep: 'сюда можно смести иней', thaw: 'капля — после этого хода оттепель', amber: 'янтарная почка и «+1» — прибавка подпора' },
+      host: 'Для ведущего теста', tester: 'Тестер:', testerPh: 'номер: Т1, Т2…', copy: 'Скопировать журнал', unlock: 'Открыть все уровни', wipe: 'Стереть журнал',
+      copied: 'Журнал скопирован.', copyManual: 'Скопируйте журнал из поля ниже.', wipeArm: 'Нажмите ещё раз — журнал и пройденные уровни сотрутся.', wiped: 'Журнал стёрт.',
+      qPrefix: 'Вопрос прототипа: ', offPrefix: ' · Выключено: ', langBtn: 'EN', langAria: 'English' },
+    en: { name: 'Living Hedge', question: 'Do frost and the surge change where and when you cut the hedge and where you sweep the frost?',
+      mech: id => ({ ...mechRu(id), ...(EN_MECH[id] || {}) }), lvl: lv => ({ ...lv, ...(EN_LV[lv.id] || {}) }), cards: EN_CARDS,
+      why: st => st.lost && st.lost.bed ? `The hedge got into the bed at ${cellName(st.lost.bed)}.`
+        : st.lost && st.lost.frost ? `Evening came, and there is frost on the bed at ${st.lost.frost.map(cellName).join(' and ')}.` : 'No moves left.',
+      rules: 'Rules', levels: 'Levels', level: n => `Level ${n}`, sky: n => `Moves left until evening: ${n}`, board: 'Garden',
+      undo: '↶ Undo', undoAria: 'Undo move', wait: 'Wait', restart: '↻ Restart', restartAria: 'Restart level',
+      win: 'Evening. The beds are clear!', solved: n => `Solved in ${n} ${n === 1 ? 'move' : 'moves'}.`, last: ' That was the last level — thanks for playing!',
+      next: 'Next', again: 'Play again', undoMove: 'Undo move', rule: 'How it works', newRule: 'New rule', gotIt: 'Got it',
+      rulesTitle: 'rules', onField: 'On the field', play: 'Play',
+      legend: { bud: 'bud — where a shoot grows', ghost: 'pale bud — where it grows if you wait', danger: 'red frame — a bed in danger', sun: 'suns — moves left until evening',
+        frost1: 'frost, 1 layer', frost2: 'frost, 2 layers', sweep: 'frost can be swept here', thaw: 'drop — a thaw after this move', amber: 'amber bud and “+1” — surge growth' },
+      host: 'For the test host', tester: 'Tester:', testerPh: 'number: T1, T2…', copy: 'Copy log', unlock: 'Unlock all levels', wipe: 'Clear log',
+      copied: 'Log copied.', copyManual: 'Copy the log from the box below.', wipeArm: 'Press again — the log and completed levels will be erased.', wiped: 'Log cleared.',
+      qPrefix: 'Prototype question: ', offPrefix: ' · Off: ', langBtn: 'RU', langAria: 'Русский' },
+  };
+  const L = () => TX[LANG], mech = id => L().mech(id);
+  const cellName = c => { const [x, y] = c.split(',').map(Number); return 'ABCDEF'[x] + (y + 1); };
+  function applyStatic() {
+    const t = L();
+    document.documentElement.lang = LANG;
+    document.title = `${t.name} — ${t.question}`;
+    $('rulesBtn').textContent = t.rules; $('langBtn').textContent = t.langBtn; $('langBtn').setAttribute('aria-label', t.langAria);
+    $('levels').setAttribute('aria-label', t.levels); $('board').setAttribute('aria-label', t.board);
+    $('undoBtn').textContent = t.undo; $('undoBtn').setAttribute('aria-label', t.undoAria);
+    $('waitBtn').textContent = t.wait;
+    $('restartBtn').textContent = t.restart; $('restartBtn').setAttribute('aria-label', t.restartAria);
+    $('hostSum').textContent = t.host; $('testerLbl').textContent = t.tester; $('tester').placeholder = t.testerPh;
+    $('copy').textContent = t.copy; $('unlock').textContent = t.unlock; $('wipe').textContent = t.wipe; $('hostmsg').textContent = '';
+    $('question').textContent = t.qPrefix + t.question + (FORCED.length ? t.offPrefix + FORCED.map(m => (mech(m) || { name: m }).name).join(', ') : '');
+  }
   const KEY = 'pipeline-game:' + R.NAME;
   const store = { get() { if (SELFTEST) return null; try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } },
                   set(v) { if (SELFTEST) return; try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* журнал останется в памяти страницы */ } } };
@@ -489,15 +569,16 @@
   const moon = () => '<svg width="30" height="30" viewBox="0 0 30 30"><path d="M19,5 a11,11 0 1 0 6,16 a9,9 0 1 1 -6,-16Z" fill="#6c5a8e"/><circle cx="24" cy="7" r="1.6" fill="#6c5a8e"/></svg>';
   function header() {
     const lv = LV[li];
-    $('levels').innerHTML = LV.map((l, i) => `<button data-i="${i}" class="${i === li ? 'cur ' : ''}${(J.levels[l.id] || {}).won ? 'won' : ''}" ${unlocked(i) ? '' : 'disabled'} aria-label="Уровень ${i + 1}">${i + 1}</button>`).join('');
-    $('title').textContent = `${li + 1}. ${lv.title}`;
-    $('hint').textContent = lv.hint;
+    $('levels').innerHTML = LV.map((l, i) => `<button data-i="${i}" class="${i === li ? 'cur ' : ''}${(J.levels[l.id] || {}).won ? 'won' : ''}" ${unlocked(i) ? '' : 'disabled'} aria-label="${L().level(i + 1)}">${i + 1}</button>`).join('');
+    const tl = L().lvl(lv);
+    $('title').textContent = `${li + 1}. ${tl.title}`;
+    $('hint').textContent = tl.hint;
     const thaws = on(S, 'sgon') ? (lv.thaw || []) : [];
     let sky = '';
     for (let i = 1; i <= lv.steps; i++) sky += sun(i <= S.t ? 'used' : i === S.t + 1 ? 'next' : 'left', thaws.includes(i));
     $('sky').innerHTML = sky + moon();
     const left = Math.max(0, lv.steps - S.t);
-    $('sky').setAttribute('aria-label', `До вечера ходов: ${left}`);
+    $('sky').setAttribute('aria-label', L().sky(left));
   }
   function footer() {
     const ended = R.over(S) && !anim, won = R.won(S), end = $('end');
@@ -505,11 +586,11 @@
     $('undoBtn').disabled = !hist.length || won; $('waitBtn').disabled = R.over(S);
     if (!ended) return;
     end.className = won ? 'win' : 'lose';
-    const n = hist.length, word = n % 10 === 1 && n % 100 !== 11 ? 'ход' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'хода' : 'ходов';
-    if (won) end.innerHTML = `<div class="why">${moon()}<span>Вечер. Грядки чистые!</span></div><div class="sub">Пройдено за ${n} ${word}.${li + 1 < LV.length ? '' : ' Это был последний уровень — спасибо, что сыграли!'}</div>` +
-      `<div class="row">${li + 1 < LV.length ? '<button class="main" data-do="next">Дальше</button>' : ''}<button data-do="restart">Ещё раз</button></div>`;
-    else end.innerHTML = `<div class="why"><span>${esc(R.why(S))}</span></div>` +
-      `<div class="row"><button class="main" data-do="undo">Отменить ход</button><button data-do="restart">Ещё раз</button></div>`;
+    const n = hist.length, t = L();
+    if (won) end.innerHTML = `<div class="why">${moon()}<span>${esc(t.win)}</span></div><div class="sub">${esc(t.solved(n))}${li + 1 < LV.length ? '' : esc(t.last)}</div>` +
+      `<div class="row">${li + 1 < LV.length ? `<button class="main" data-do="next">${esc(t.next)}</button>` : ''}<button data-do="restart">${esc(t.again)}</button></div>`;
+    else end.innerHTML = `<div class="why"><span>${esc(t.why(S))}</span></div>` +
+      `<div class="row"><button class="main" data-do="undo">${esc(t.undoMove)}</button><button data-do="restart">${esc(t.again)}</button></div>`;
   }
   function layout() {
     const lv = LV[li], [w, h] = dims(lv), v = VB(w, h), svg = $('board');
@@ -542,21 +623,19 @@
   function showCard(ids) {
     const o = $('overlay');
     o.className = 'veil'; o.hidden = false;
-    o.innerHTML = `<div class="sheet" role="dialog">` + ids.map(id => { const c = CARDS[id] || { title: mech(id).name, items: [['', mech(id).rule]] };
-      return `<div class="kick">${li === 0 && id === R.MECHANICS[0].id ? 'Правило' : 'Новое правило'}</div><h3>${esc(c.title)}</h3><ul>` +
+    o.innerHTML = `<div class="sheet" role="dialog">` + ids.map(id => { const c = L().cards[id] || { title: mech(id).name, items: [['', mech(id).rule]] };
+      return `<div class="kick">${esc(li === 0 && id === R.MECHANICS[0].id ? L().rule : L().newRule)}</div><h3>${esc(c.title)}</h3><ul>` +
         c.items.map(([k, t]) => `<li>${mini(k)}<span>${esc(t)}</span></li>`).join('') + '</ul>'; }).join('') +
-      `<button class="ok" data-do="ok">Понятно</button></div>`;
+      `<button class="ok" data-do="ok">${esc(L().gotIt)}</button></div>`;
     ids.forEach(id => cardsSeen.add(id));
   }
   function showRules() {
     rec().rules_opened += 1; note('rules');
     const o = $('overlay'), ids = [R.MECHANICS[0].id].concat(LV[li].uses).filter(m => !FORCED.includes(m));
     o.className = 'veil'; o.hidden = false;
-    const legend = [['bud', 'почка — куда побег растёт'], ['ghost', 'бледная почка — куда вырастет, если ждать'], ['danger', 'красная рамка — грядка в опасности'], ['sun', 'солнышки — ходы до вечера']]
-      .concat(on(S, 'sgon') ? [['frost1', 'иней в 1 слой'], ['frost2', 'иней в 2 слоя'], ['sweep', 'сюда можно смести иней'], ['thaw', 'капля — после этого хода оттепель']] : [])
-      .concat(on(S, 'podpor') ? [['amber', 'янтарная почка и «+1» — прибавка подпора']] : []);
-    o.innerHTML = `<div class="sheet" role="dialog"><h3>${esc(R.NAME)}: правила</h3>` + ids.map(m => `<p><b>${esc(mech(m).name)}</b>${esc(mech(m).rule)}</p>`).join('') +
-      `<h4>Что на поле</h4><ul>${legend.map(([k, t]) => `<li>${mini(k)}<span>${esc(t)}</span></li>`).join('')}</ul><button class="ok" data-do="ok">Играть</button></div>`;
+    const T = L(), legend = ['bud', 'ghost', 'danger', 'sun'].concat(on(S, 'sgon') ? ['frost1', 'frost2', 'sweep', 'thaw'] : []).concat(on(S, 'podpor') ? ['amber'] : []);
+    o.innerHTML = `<div class="sheet" role="dialog"><h3>${esc(T.name)}: ${esc(T.rulesTitle)}</h3>` + ids.map(m => `<p><b>${esc(mech(m).name)}</b>${esc(mech(m).rule)}</p>`).join('') +
+      `<h4>${esc(T.onField)}</h4><ul>${legend.map(k => `<li>${mini(k)}<span>${esc(T.legend[k])}</span></li>`).join('')}</ul><button class="ok" data-do="ok">${esc(T.play)}</button></div>`;
   }
 
   // --- касания поля
@@ -588,11 +667,14 @@
   $('overlay').addEventListener('click', e => { if (e.target === $('overlay') || (e.target.closest('button') || {}).dataset?.do === 'ok') closeOverlay(); });
   $('tester').value = J.tester; $('tester').addEventListener('input', e => { J.tester = e.target.value; store.set(J); });
   $('copy').addEventListener('click', () => { note('copy'); const text = JSON.stringify(J), dump = $('dump'); dump.value = text; dump.hidden = false; dump.select();
-    const done = ok => { $('hostmsg').textContent = ok ? 'Журнал скопирован.' : 'Скопируйте журнал из поля ниже.'; };
+    const done = ok => { $('hostmsg').textContent = ok ? L().copied : L().copyManual; };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => done(true), () => done(false)); else done(false); });
   $('unlock').addEventListener('click', () => { openAll = true; render(); });
-  $('wipe').addEventListener('click', () => { if (!wipeArmed) { wipeArmed = true; $('hostmsg').textContent = 'Нажмите ещё раз — журнал и пройденные уровни сотрутся.'; return; }
-    wipeArmed = false; J = blank(); store.set(J); $('tester').value = ''; $('dump').hidden = true; $('hostmsg').textContent = 'Журнал стёрт.'; S = null; open(0); });
+  $('wipe').addEventListener('click', () => { if (!wipeArmed) { wipeArmed = true; $('hostmsg').textContent = L().wipeArm; return; }
+    wipeArmed = false; J = blank(); store.set(J); $('tester').value = ''; $('dump').hidden = true; $('hostmsg').textContent = L().wiped; S = null; open(0); });
+  $('langBtn').addEventListener('click', () => { LANG = LANG === 'ru' ? 'en' : 'ru'; try { localStorage.setItem(LANG_KEY, LANG); } catch (e) { /* выбор живёт до перезагрузки */ }
+    const hadCard = !$('overlay').hidden && $('overlay').querySelector('.kick'); closeOverlay(); applyStatic(); render();
+    if (hadCard) showCard(freshMechs(li)); });
   document.addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey) return;
     if (e.key === ' ' && !$('overlay').hidden) return;
     if (e.key === ' ' || e.key === 'w' || e.key === 'ц') { if (pressWait()) e.preventDefault(); }
@@ -608,26 +690,34 @@
   };
   function tapByName(n) { const [x, y] = XY(cellOf(n.split(' ').pop())); return tapCell(x, y); }
 
-  document.title = `${R.NAME} — ${R.QUESTION}`;
-  $('question').textContent = 'Вопрос прототипа: ' + R.QUESTION + (FORCED.length ? ' · Выключено: ' + FORCED.map(m => (mech(m) || { name: m }).name).join(', ') : '');
+  applyStatic();
 
   // --- самопроверка: план каждого уровня — касаниями клеток и кнопкой «Ждать», как у человека
   if (SELFTEST) {
     openAll = true;
-    const lines = []; let ok = 0;
+    const lines = []; let ok = 0, cyr = 0, checks = 0; const cyrAt = [];
+    const look = where => { if (LANG !== 'en') return; checks++; const m = document.body.innerText.match(/.{0,20}[А-Яа-яЁё]+.{0,20}/);
+      if (m) { cyr++; if (cyrAt.length < 6) cyrAt.push(where + ': ' + m[0]); } };
     LV.forEach((lv, i) => {
-      open(i);
+      open(i); look(lv.id + ' start');
+      if (LANG === 'en') { showCard(freshMechs(i).length ? freshMechs(i) : [R.MECHANICS[0].id]); look(lv.id + ' card'); closeOverlay(); showRules(); look(lv.id + ' rules'); closeOverlay(); }
       let idle = 0;                                     // касания, которые не ход, ничего не меняют
       const [w, h] = dims(lv);
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!moveAt(x, y)) { const before = S; if (tapCell(x, y) || S !== before) idle = -1e9; else idle++; }
       const pl = PLANS[lv.id]; let played = 0;
-      for (const n of pl.plan) { if (!(n === 'ждать' ? pressWait() : tapByName(n))) break; played++; }
-      finishAnim();
+      for (const n of pl.plan) { if (!(n === 'ждать' ? pressWait() : tapByName(n))) break; played++; finishAnim(); look(lv.id + ' move ' + played); }
+      finishAnim(); look(lv.id + ' end');
       const good = R.won(S) && played === pl.plan.length && idle >= 0;
       if (good) ok++;
-      lines.push(`${good ? 'OK  ' : 'FAIL'} ${i + 1}. ${lv.id}: ${R.won(S) ? 'победа' : R.why(S)} за ${hist.length} (par ${pl.par}); пустых касаний без эффекта: ${idle < 0 ? 'ОШИБКА' : idle}`);
+      lines.push(LANG === 'en' ? `${good ? 'OK  ' : 'FAIL'} ${i + 1}. ${lv.id}: ${R.won(S) ? 'won' : L().why(S)} in ${hist.length} (par ${pl.par}); idle taps with no effect: ${idle < 0 ? 'ERROR' : idle}`
+        : `${good ? 'OK  ' : 'FAIL'} ${i + 1}. ${lv.id}: ${R.won(S) ? 'победа' : R.why(S)} за ${hist.length} (par ${pl.par}); пустых касаний без эффекта: ${idle < 0 ? 'ОШИБКА' : idle}`);
     });
-    document.title = `SELFTEST ${ok}/${LV.length}`;
+    if (LANG === 'en') {                                // экраны проигрыша обеих причин
+      open(0); pressWait(); finishAnim(); look('lose: hedge on bed');
+      open(2); ['срез B1', 'срез A1'].forEach(tapByName); pressWait(); finishAnim(); look('lose: frost at evening');
+    }
+    document.title = `SELFTEST ${ok}/${LV.length}` + (LANG === 'en' ? ` cyr:${cyr}` : '');
+    if (LANG === 'en') lines.push(`text checks: ${checks}, with Cyrillic: ${cyr}` + (cyrAt.length ? '\n' + cyrAt.join('\n') : ''));
     const el = $('selftest'); el.hidden = false; el.textContent = document.title + '\n' + lines.join('\n');
     open(0);
     return;

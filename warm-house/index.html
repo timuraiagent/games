@@ -8,6 +8,9 @@
   Журнал плейтеста и хук window.GAME — как в pipeline-game/kit/index.html, формат тот же.
   Адрес: ?level=3 — открыть уровень, ?all=1 — все уровни, ?off=id1,id2 — выключить механики,
   ?nocard=1 — не показывать карточку нового правила, ?selftest=1 — пройти plan каждого уровня касаниями.
+  ?lang=en / ?lang=ru — язык; без параметра — выбор из localStorage, иначе navigator.language (ru* → русский).
+  Английский — словарь в этой странице (строки rules.js и levels.js переводятся по id и шаблонам событий);
+  имена ходов в журнале и window.GAME остаются русскими — это внутренний формат.
 -->
 <head>
 <meta charset="utf-8">
@@ -25,6 +28,8 @@
   button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
   h1 { font-size: 16px; margin: 0; color: var(--soft); font-weight: 600; }
+  .hbtn { display: flex; gap: 6px; }
+  #lang { border: 1px solid var(--line); background: transparent; border-radius: 16px; padding: 4px 9px; font-size: 13px; color: var(--soft); }
   #rules { border: 1px solid var(--line); background: var(--card); border-radius: 16px; padding: 4px 12px; font-size: 14px; }
   #levels { display: flex; gap: 6px; margin-bottom: 8px; overflow-x: auto; padding-bottom: 2px; }
   #levels button { flex: 0 0 32px; height: 32px; padding: 0; border-radius: 16px; border: 1px solid var(--line); background: var(--card); font-size: 14px; }
@@ -91,7 +96,7 @@
 </head>
 <body>
 <main>
-  <header><h1 id="name"></h1><button id="rules">Правила</button></header>
+  <header><h1 id="name"></h1><span class="hbtn"><button id="lang" aria-label="Language">EN</button><button id="rules">Правила</button></span></header>
   <nav id="levels" aria-label="Уровни"></nav>
   <section id="card"><h2 id="title"></h2><p id="hint"></p></section>
   <div id="hud"><div id="guests"></div><div id="flowerchip" hidden></div></div>
@@ -100,7 +105,7 @@
   <p id="events" aria-live="polite"></p>
   <details id="host">
     <summary>Для ведущего теста</summary>
-    <div><label>Тестер: <input id="tester" placeholder="номер: Т1, Т2…" autocomplete="off"></label></div>
+    <div><label><span id="testerlb">Тестер:</span> <input id="tester" placeholder="номер: Т1, Т2…" autocomplete="off"></label></div>
     <div><button id="copy">Скопировать журнал</button><button id="unlock">Открыть все уровни</button><button id="wipe">Стереть журнал</button><span id="hostmsg"></span></div>
     <textarea id="dump" hidden readonly></textarea>
   </details>
@@ -128,6 +133,86 @@
   let li = 0, S = null, hist = [], sel = null, stamp = Date.now(), openAll = q.has('all') || SELF, wipeArmed = false;
   const seenCard = new Set();
   const plural = (n, a, b, c) => { const t = n % 10, h = n % 100; return t === 1 && h !== 11 ? a : t >= 2 && t <= 4 && (h < 12 || h > 14) ? b : c; };
+
+  // --- язык: ?lang=, затем выбор игрока (localStorage), затем язык браузера
+  const LKEY = 'warm-house:lang';
+  const lget = () => { try { return localStorage.getItem(LKEY); } catch (e) { return null; } };
+  const lset = v => { try { localStorage.setItem(LKEY, v); } catch (e) { /* выбор живёт до перезагрузки */ } };
+  const okL = v => (v === 'ru' || v === 'en' ? v : null);
+  let LANG = okL(q.get('lang')) || okL(lget()) || (/^ru/i.test(navigator.language || '') ? 'ru' : 'en');
+  const EN = {
+    name: 'Warm House',
+    rooms: { К: 'kitchen', Г: 'living room', С: 'bedroom', Ч: 'pantry', Ц: 'flowers', М: 'laundry', П: 'hallway', Д: 'nursery' },
+    mech: {
+      sleepwall: { name: 'Doors', rule: 'Tap a door to open or close it; “Wait” skips a turn. Then warmth moves one step through each open door into the next room if that room is 2 or more marks colder; a room with all its doors shut loses 2 (not below 0). Get every room to the right warmth before the guests arrive.',
+        short: 'Warmth drifts through an open door from a warm room into one that is 2 marks colder. A room with all its doors shut cools down. Tap a door or press “Wait”. By the time the guests arrive, every thermometer should sit in its green band.' },
+      sinfurnace: { name: 'Stove', rule: 'Tap the stove to add 3 warmth to its room (up to 6). Before warmth moves, a room at 5 or more gives +1 to every neighbour behind an open door, without cooling down itself.',
+        short: 'Tap the stove: firewood gives the kitchen +3 marks. A red-hot kitchen (red, with heat waves) warms its neighbours through open doors all by itself.' },
+      rosa: { name: 'Steam', rule: 'At the end of a turn, a room at 3 warmth or more sends all its water as steam to the coldest other room, and closed doors don’t stop it (on a tie: the higher room, then the one on the left). Water the flowers with steam.',
+        short: 'Wet laundry in a warm room (3 marks or more) dries, and its steam goes to the coldest room, even through closed doors. If several are equally cold, it goes to the higher one, then the one on the left. Make the flowers the coldest room and the steam will water them.' },
+    },
+    levels: {
+      cold: ['A Cold Evening', 'All doors are shut. Which rooms have more warmth than they need, and which have less?'],
+      corner: ['Corner Bedroom', 'The extra warmth has nowhere to go. Which room can cool down on its own?'],
+      stove: ['The Stove', 'The house is freezing. Where can warmth come from?'],
+      twice: ['Two Armfuls', 'A red-hot kitchen warms its neighbours by itself. When should the second armful go in?'],
+      steam: ['Wet Laundry', 'The flowers need water, and the only water is in the wet laundry. Where will the steam go?'],
+      pantry: ['Pantry Upstairs', 'The pantry and the flowers will cool down equally. Which one gets the steam?'],
+      flowers: ['Pantry Colder Than Flowers', 'The water is in the kitchen. Where will the steam go if you light the stove now?'],
+      early: ['Drying Too Soon', 'The laundry is next to the kitchen. What will the heat do once the kitchen is red-hot?'],
+    },
+    question: 'Do the stove’s heat and the laundry steam change your door decisions when they work together?',
+  };
+  const TX = {
+    ru: { rules: 'Правила', lang: 'EN', langAria: 'Switch to English', levels: 'Уровни', level: 'Уровень', board: 'План дома', undo: '↶ Назад', undoAria: 'Отменить ход', restart: '⟲ Заново', restartAria: 'Начать заново',
+          host: 'Для ведущего теста', tester: 'Тестер:', testerPh: 'номер: Т1, Т2…', copy: 'Скопировать журнал', unlock: 'Открыть все уровни', wipe: 'Стереть журнал',
+          copied: 'Журнал скопирован.', copyHand: 'Скопируйте журнал из поля ниже.', wipeArm: 'Нажмите ещё раз — журнал и пройденные уровни сотрутся.', wiped: 'Журнал стёрт.',
+          question: 'Вопрос прототипа: ', off: ' · Выключено: ', warm: 'согреть', cool: 'остудить', warmW: 52, coolW: 58, wood: 'подбросить дров',
+          ready: 'Дом готов к гостям', arrived: 'Гости пришли', lastTurn: 'Последний ход — гости на пороге', guestsIn: n => `Гости через <b>${n} ${plural(n, 'ход', 'хода', 'ходов')}</b>`,
+          watered: (g, n) => `🌷 полито ${g} из ${n}`, wait: 'Ждать', howTo: 'Как играть', newRule: 'Новое: ', gotIt: 'Понятно', close: 'Закрыть',
+          won: n => `Уровень пройден за ${n} ${plural(n, 'ход', 'хода', 'ходов')}.`, next: 'Дальше', again: 'Ещё раз', last: 'Это был последний уровень. Спасибо, что сыграли!', undoMove: 'Отменить ход', startOver: 'Начать заново',
+          legend: ['зелёная полоса — сколько тепла нужно комнате', 'тепло перейдёт сюда, если ждать', 'комната остынет', 'сюда уйдёт пар от мокрого белья'] },
+    en: { rules: 'Rules', lang: 'RU', langAria: 'Переключить на русский', levels: 'Levels', level: 'Level', board: 'House plan', undo: '↶ Back', undoAria: 'Undo move', restart: '⟲ Restart', restartAria: 'Start over',
+          host: 'For the test host', tester: 'Tester:', testerPh: 'number: T1, T2…', copy: 'Copy log', unlock: 'Unlock all levels', wipe: 'Clear log',
+          copied: 'Log copied.', copyHand: 'Copy the log from the box below.', wipeArm: 'Tap again: the log and finished levels will be erased.', wiped: 'Log cleared.',
+          question: 'Prototype question: ', off: ' · Turned off: ', warm: 'warm up', cool: 'cool down', warmW: 56, coolW: 64, wood: 'add firewood',
+          ready: 'The house is ready for guests', arrived: 'The guests have arrived', lastTurn: 'Last turn — guests at the door', guestsIn: n => `Guests in <b>${n} ${n === 1 ? 'turn' : 'turns'}</b>`,
+          watered: (g, n) => `🌷 watered ${g} of ${n}`, wait: 'Wait', howTo: 'How to play', newRule: 'New: ', gotIt: 'Got it', close: 'Close',
+          won: n => `Level done in ${n} ${n === 1 ? 'turn' : 'turns'}.`, next: 'Next', again: 'Play again', last: 'That was the last level. Thanks for playing!', undoMove: 'Undo move', startOver: 'Start over',
+          legend: ['green band: how warm the room should be', 'warmth will flow this way if you wait', 'this room will cool down', 'steam from the wet laundry will go here'] },
+  };
+  const tr = k => TX[LANG][k];
+  const roomName = id => LANG === 'en' ? (EN.rooms[id] || id) : (NAMES[id] || id);
+  const mechName = m => LANG === 'en' && EN.mech[m] ? EN.mech[m].name : (mech(m) || { name: m }).name;
+  const mechRule = m => LANG === 'en' && EN.mech[m] ? EN.mech[m].rule : mech(m).rule;
+  const mechShort = m => LANG === 'en' && EN.mech[m] ? EN.mech[m].short : SHORT[m] || mech(m).rule;
+  const lvTitle = lv => LANG === 'en' && EN.levels[lv.id] ? EN.levels[lv.id][0] : lv.title;
+  const lvHint = lv => LANG === 'en' && EN.levels[lv.id] ? EN.levels[lv.id][1] : lv.hint;
+  const list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  const cap = x => x.charAt(0).toUpperCase() + x.slice(1);
+  // События хода по-английски: те же шаблоны, что пишет rules.js; незнакомое событие не показываем.
+  function eventsText(evs) {
+    if (LANG !== 'en') return (evs || []).join(' ');
+    const rn = n => { const i = G.byName[n.toLowerCase()]; return i === undefined ? '?' : roomName(G.rooms[i].id); };
+    return (evs || []).map(e => { let m;
+      if ((m = e.match(/^Дверь (.+)–(.+) (открыта|закрыта)\.$/))) return `${cap(m[3] === 'открыта' ? 'opened' : 'closed')} the ${rn(m[1])}–${rn(m[2])} door.`;
+      if ((m = e.match(/^Дрова: .+ \+3 тепла\.$/))) return 'Firewood: kitchen +3.';
+      if ((m = e.match(/^Жар: (.+) греет соседей\.$/))) return `The hot ${rn(m[1])} warms its neighbours.`;
+      if ((m = e.match(/^Тепло перетекло: (.+)\.$/))) return 'Warmth moved: ' + m[1].split(', ').map(p => p.split(' → ').map(rn).join(' → ')).join(', ') + '.';
+      if ((m = e.match(/^(.+) за закрытыми дверями .+ на (\d+)\.$/))) return `${cap(rn(m[1]))} cooled by ${m[2]} behind closed doors.`;
+      if ((m = e.match(/^Пар из комнаты «(.+)» полил цветы\.$/))) return `Steam from the ${rn(m[1])} watered the flowers.`;
+      if ((m = e.match(/^Пар из комнаты «(.+)» осел в комнате «(.+)»\.$/))) return `Steam from the ${rn(m[1])} settled in the ${rn(m[2])}.`;
+      return ''; }).filter(Boolean).join(' ');
+  }
+  // Причина проигрыша: по-русски — R.why, по-английски — своя фраза по состоянию.
+  function whyText() {
+    if (LANG !== 'en') return R.why(S);
+    const bad = G.rooms.filter((r, i) => S.heat[i] < S.level.rooms[r.id][1] || S.heat[i] > S.level.rooms[r.id][2]).map(r => 'the ' + roomName(r.id));
+    const parts = [];
+    if (bad.length) parts.push(`${list(bad)} ${bad.length === 1 ? 'isn’t' : 'aren’t'} at the right warmth`);
+    if (S.got < S.need) parts.push(`the flowers got ${S.got} of ${S.need} ${S.need === 1 ? 'drop' : 'drops'}`);
+    return `The guests are here, but ${list(parts)}.`;
+  }
 
   // --- журнал плейтеста (как в kit): по каждому уровню время до первой победы, ходы, отмены, рестарты, провалы, правила
   const rec = () => (J.levels[LV[li].id] = J.levels[LV[li].id] || { opened: 0, won: false, ms_to_first_win: 0, moves_to_first_win: 0, moves: 0, undos: 0, restarts: 0, fails: 0, rules_opened: 0, best_moves: null });
@@ -267,7 +352,7 @@
       const op = Math.min(1, (h - 4.4) / 1.2);
       s += `<g opacity="${op}"><g class="waves">${[18, 34, 50].map(x => `<path d="M${x} 34 q 4 -5 0 -10 q -4 -5 0 -10" stroke="#c0392b" stroke-width="2" fill="none" stroke-linecap="round"/>`).join('')}</g></g>`;
     }
-    s += `<text x="7" y="16" font-size="12" font-weight="600" fill="#4a3b30">${esc(NAMES[r.id] || r.id)}</text>`;
+    s += `<text x="7" y="16" font-size="${roomName(r.id).length > 8 ? 10.5 : 12}"${roomName(r.id).length > 8 ? ' textLength="52" lengthAdjust="spacingAndGlyphs"' : ''} font-weight="600" fill="#4a3b30">${esc(roomName(r.id))}</text>`;
     // предмет комнаты
     if (isStove) s += stove(h, can);
     else if (i === G.flowers && S.need) {
@@ -292,10 +377,10 @@
     // плашка: в норме / согреть / остудить
     if (ok) s += `<rect x="1.5" y="1.5" width="${RW - 3}" height="${RH - 3}" rx="5" fill="none" stroke="#2f8a4f" stroke-width="3"/>` +
                  `<g transform="translate(6 90)"><rect width="28" height="17" rx="8.5" fill="#2f8a4f"/><path d="M8 8.5 l4 4 8 -8" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>`;
-    else { const cold = t < lo, lb = cold ? 'согреть' : 'остудить', w = cold ? 52 : 58;
+    else { const cold = t < lo, lb = cold ? tr('warm') : tr('cool'), w = cold ? tr('warmW') : tr('coolW');
       s += `<g transform="translate(5 90)"><rect width="${w}" height="17" rx="8.5" fill="${cold ? '#3a7fb5' : '#d0602a'}"/><text x="${w / 2}" y="12.5" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">${lb}</text></g>`; }
     s += '</g>';
-    if (can) s += `<rect x="${r.X + 8}" y="${r.Y + 20}" width="72" height="68" fill="transparent" class="tap" data-move="дрова"><title>подбросить дров</title></rect>`;
+    if (can) s += `<rect x="${r.X + 8}" y="${r.Y + 20}" width="72" height="68" fill="transparent" class="tap" data-move="дрова"><title>${tr('wood')}</title></rect>`;
     return s;
   }
 
@@ -320,7 +405,8 @@
     const legal = R.over(S) ? [] : R.legal(S).map(nameOf), mv = legal.find(n => n === name);
     if (!mv) return '';
     const x = d.side ? d.x - m : d.x, y = d.side ? d.y : d.y - m, w = d.side ? d.w + 2 * m : d.w, h = d.side ? d.h : d.h + 2 * m;
-    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="transparent" class="tap" data-move="${esc(mv)}"><title>${esc(mv)}</title></rect>`;
+    const tip = LANG === 'en' ? `${S.open[k] ? 'close' : 'open'} the ${roomName(G.rooms[d.a].id)}–${roomName(G.rooms[d.b].id)} door` : mv;
+    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="transparent" class="tap" data-move="${esc(mv)}"><title>${esc(tip)}</title></rect>`;
   }
   // Стрелка в проёме: тепло пойдёт из комнаты a в комнату b.
   function arrow(k, a, color, off) {
@@ -397,19 +483,19 @@
     rosa: 'Мокрое бельё в тёплой комнате (от 3 делений) сохнет: пар уходит в самую холодную комнату — даже сквозь закрытые двери. Из одинаково холодных — в ту, что выше, потом левее. Пусть самыми холодными будут цветы — пар их польёт.',
   };
   const LEGEND = [
-    ['<rect x="2" y="2" width="22" height="22" rx="4" fill="#4fb36b" opacity=".75"/><rect x="9" y="0" width="6" height="26" rx="3" fill="#fff" stroke="#8b7d70"/>', 'зелёная полоса — сколько тепла нужно комнате'],
-    ['<path d="M2 13 h20" stroke="#e0692a" stroke-width="4" stroke-dasharray="5 4"/><path d="M30 13 l-9 -6 v12 Z" fill="#e0692a"/>', 'тепло перейдёт сюда, если ждать'],
-    [snowflake(17, 13, 8, '#2f6e9e', 1), 'комната остынет'],
-    [cloud(17, 13, 1, 1), 'сюда уйдёт пар от мокрого белья'],
+    ['<rect x="2" y="2" width="22" height="22" rx="4" fill="#4fb36b" opacity=".75"/><rect x="9" y="0" width="6" height="26" rx="3" fill="#fff" stroke="#8b7d70"/>', 0],
+    ['<path d="M2 13 h20" stroke="#e0692a" stroke-width="4" stroke-dasharray="5 4"/><path d="M30 13 l-9 -6 v12 Z" fill="#e0692a"/>', 1],
+    [snowflake(17, 13, 8, '#2f6e9e', 1), 2],
+    [cloud(17, 13, 1, 1), 3],
   ];
   function showCard() {
     const fresh = (li === 0 ? [R.MECHANICS[0].id] : []).concat(firstUse(li)).filter(m => !FORCED.includes(m));
     const box = $('newrule');
     if (!fresh.length || NOCARD || seenCard.has(li)) { box.hidden = true; return; }
     seenCard.add(li);
-    box.innerHTML = '<div>' + fresh.map(m => `<b class="h">${li === 0 && m === R.MECHANICS[0].id ? 'Как играть' : 'Новое: ' + esc(mech(m).name)}</b><p>${esc(SHORT[m] || mech(m).rule)}</p>`).join('') +
-      (li === 0 ? '<div class="lg">' + LEGEND.map(([g, t]) => `<svg viewBox="0 0 34 26">${g}</svg><span>${t}</span>`).join('') + '</div>' : '') +
-      '<button class="ok">Понятно</button></div>';
+    box.innerHTML = '<div>' + fresh.map(m => `<b class="h">${li === 0 && m === R.MECHANICS[0].id ? tr('howTo') : tr('newRule') + esc(mechName(m))}</b><p>${esc(mechShort(m))}</p>`).join('') +
+      (li === 0 ? '<div class="lg">' + LEGEND.map(([g, k]) => `<svg viewBox="0 0 34 26">${g}</svg><span>${esc(tr('legend')[k])}</span>`).join('') + '</div>' : '') +
+      `<button class="ok">${tr('gotIt')}</button></div>`;
     box.hidden = false;
   }
   $('newrule').addEventListener('click', e => { if (e.target.closest('.ok') || e.target === $('newrule')) $('newrule').hidden = true; });
@@ -417,28 +503,28 @@
   // --- экран
   function draw() {
     const lv = LV[li], ended = R.over(S), won = R.won(S);
-    $('levels').innerHTML = LV.map((l, i) => `<button data-i="${i}" class="${i === li ? 'cur ' : ''}${(J.levels[l.id] || {}).won ? 'won' : ''}" ${unlocked(i) ? '' : 'disabled'} aria-label="Уровень ${i + 1}">${i + 1}</button>`).join('');
+    $('levels').innerHTML = LV.map((l, i) => `<button data-i="${i}" class="${i === li ? 'cur ' : ''}${(J.levels[l.id] || {}).won ? 'won' : ''}" ${unlocked(i) ? '' : 'disabled'} aria-label="${tr('level')} ${i + 1}">${i + 1}</button>`).join('');
     const cur = $('levels').children[li];
     $('levels').scrollLeft = cur.offsetLeft - $('levels').offsetLeft - ($('levels').clientWidth - cur.offsetWidth) / 2;
-    $('title').textContent = `${li + 1}. ${lv.title}`; $('hint').textContent = lv.hint;
+    $('title').textContent = `${li + 1}. ${lvTitle(lv)}`; $('hint').textContent = lvHint(lv);
     // гости: счётчик всегда на виду, на последнем ходу — красный
     const g = $('guests'), n = S.left, total = lv.guests;
     g.className = won ? '' : n === 0 ? 'gone' : n === 1 ? 'last' : '';
-    g.innerHTML = won ? '🏡 <b>Дом готов к гостям</b>'
-      : n === 0 ? '🚪 <b>Гости пришли</b>'
-      : n === 1 ? '🚪 <b>Последний ход — гости на пороге</b>'
-      : `🚪 Гости через <b>${n} ${plural(n, 'ход', 'хода', 'ходов')}</b><span class="dots">${'●'.repeat(n)}<i>${'●'.repeat(Math.max(0, total - n))}</i></span>`;
+    g.innerHTML = won ? `🏡 <b>${tr('ready')}</b>`
+      : n === 0 ? `🚪 <b>${tr('arrived')}</b>`
+      : n === 1 ? `🚪 <b>${tr('lastTurn')}</b>`
+      : `🚪 ${tr('guestsIn')(n)}<span class="dots">${'●'.repeat(n)}<i>${'●'.repeat(Math.max(0, total - n))}</i></span>`;
     const fc = $('flowerchip'); fc.hidden = !S.need;
-    if (S.need) { fc.className = S.got >= S.need ? 'done' : ''; fc.textContent = `🌷 полито ${S.got} из ${S.need}`; }
+    if (S.need) { fc.className = S.got >= S.need ? 'done' : ''; fc.textContent = tr('watered')(S.got, S.need); }
     sizeBoard(); paint();
     const v = R.view(S, sel);
     $('moves').innerHTML = '';
-    for (const b of (ended ? [] : v.buttons || [])) { const el = document.createElement('button'); el.textContent = b.label; el.dataset.move = nameOf(b.move); el.addEventListener('click', () => act(b.move, true)); $('moves').appendChild(el); }
-    $('events').textContent = (S.events || []).join(' ');
+    for (const b of (ended ? [] : v.buttons || [])) { const el = document.createElement('button'); el.textContent = b.move === 'ждать' ? tr('wait') : b.label; el.dataset.move = nameOf(b.move); el.addEventListener('click', () => act(b.move, true)); $('moves').appendChild(el); }
+    $('events').textContent = eventsText(S.events);
     const end = $('end'); end.hidden = !ended; end.className = 'sheet ' + (won ? 'win' : 'lose');
-    if (won) end.innerHTML = `<div><b>Уровень пройден за ${hist.length} ${plural(hist.length, 'ход', 'хода', 'ходов')}.</b><br>` +
-      (li + 1 < LV.length ? '<button class="main" data-do="next">Дальше</button>' : 'Это был последний уровень. Спасибо, что сыграли!<br>') + '<button data-do="restart">Ещё раз</button></div>';
-    else if (ended) end.innerHTML = `<div><b>${esc(R.why(S))}</b><br><button class="main" data-do="undo">Отменить ход</button><button data-do="restart">Начать заново</button></div>`;
+    if (won) end.innerHTML = `<div><b>${tr('won')(hist.length)}</b><br>` +
+      (li + 1 < LV.length ? `<button class="main" data-do="next">${tr('next')}</button>` : `${tr('last')}<br>`) + `<button data-do="restart">${tr('again')}</button></div>`;
+    else if (ended) end.innerHTML = `<div><b>${esc(whyText())}</b><br><button class="main" data-do="undo">${tr('undoMove')}</button><button data-do="restart">${tr('startOver')}</button></div>`;
     $('undo').disabled = !hist.length || won;
   }
 
@@ -450,16 +536,16 @@
   $('undo').addEventListener('click', undo); $('restart').addEventListener('click', restart);
   $('rules').addEventListener('click', () => { const box = $('rulesbox'); box.hidden = !box.hidden;
     if (!box.hidden) { rec().rules_opened += 1; note('rules');
-      box.innerHTML = '<div>' + [R.MECHANICS[0].id].concat(LV[li].uses).filter(m => !FORCED.includes(m)).map(m => `<b class="h">${esc(mech(m).name)}</b><p>${esc(mech(m).rule)}</p>`).join('') +
-        '<div class="lg">' + LEGEND.map(([g, t]) => `<svg viewBox="0 0 34 26">${g}</svg><span>${t}</span>`).join('') + '</div><button class="ok">Закрыть</button></div>'; } });
+      box.innerHTML = '<div>' + [R.MECHANICS[0].id].concat(LV[li].uses).filter(m => !FORCED.includes(m)).map(m => `<b class="h">${esc(mechName(m))}</b><p>${esc(mechRule(m))}</p>`).join('') +
+        '<div class="lg">' + LEGEND.map(([g, k]) => `<svg viewBox="0 0 34 26">${g}</svg><span>${esc(tr('legend')[k])}</span>`).join('') + `</div><button class="ok">${tr('close')}</button></div>`; } });
   $('rulesbox').addEventListener('click', e => { if (e.target.closest('.ok') || e.target === $('rulesbox')) $('rulesbox').hidden = true; });
   $('tester').value = J.tester; $('tester').addEventListener('input', e => { J.tester = e.target.value; store.set(J); });
   $('copy').addEventListener('click', () => { note('copy'); const text = JSON.stringify(J), dump = $('dump'); dump.value = text; dump.hidden = false; dump.select();
-    const done = ok => { $('hostmsg').textContent = ok ? 'Журнал скопирован.' : 'Скопируйте журнал из поля ниже.'; };
+    const done = ok => { $('hostmsg').textContent = ok ? tr('copied') : tr('copyHand'); };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => done(true), () => done(false)); else done(false); });
   $('unlock').addEventListener('click', () => { openAll = true; draw(); });
-  $('wipe').addEventListener('click', () => { if (!wipeArmed) { wipeArmed = true; $('hostmsg').textContent = 'Нажмите ещё раз — журнал и пройденные уровни сотрутся.'; return; }
-    wipeArmed = false; J = blank(); store.set(J); $('tester').value = ''; $('dump').hidden = true; $('hostmsg').textContent = 'Журнал стёрт.'; S = null; open(0); });
+  $('wipe').addEventListener('click', () => { if (!wipeArmed) { wipeArmed = true; $('hostmsg').textContent = tr('wipeArm'); return; }
+    wipeArmed = false; J = blank(); store.set(J); $('tester').value = ''; $('dump').hidden = true; $('hostmsg').textContent = tr('wiped'); S = null; open(0); });
   const KEYS = { ArrowUp: 'вверх', ArrowDown: 'вниз', ArrowLeft: 'влево', ArrowRight: 'вправо' };
   document.addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey) return;
     if (KEYS[e.key] && act(KEYS[e.key])) e.preventDefault(); else if (e.key === 'z' || e.key === 'я') undo(); else if (e.key === 'r' || e.key === 'к') restart(); });
@@ -473,9 +559,27 @@
     play(i, names) { openAll = true; open(i); for (const n of names) if (!act(n)) break; return { won: R.won(S), over: R.over(S), moves: hist.length }; },
   };
 
-  document.title = R.NAME;
-  $('name').textContent = R.NAME;
-  $('question').textContent = 'Вопрос прототипа: ' + R.QUESTION + (FORCED.length ? ' · Выключено: ' + FORCED.map(m => (mech(m) || { name: m }).name).join(', ') : '');
+  function statics() {
+    const nm = LANG === 'en' ? EN.name : R.NAME;
+    document.documentElement.lang = LANG;
+    if (!SELF || !/^SELFTEST/.test(document.title)) document.title = nm;
+    $('name').textContent = nm; $('rules').textContent = tr('rules');
+    $('lang').textContent = tr('lang'); $('lang').setAttribute('aria-label', tr('langAria'));
+    $('levels').setAttribute('aria-label', tr('levels')); $('board').setAttribute('aria-label', tr('board'));
+    $('undo').textContent = tr('undo'); $('undo').setAttribute('aria-label', tr('undoAria'));
+    $('restart').textContent = tr('restart'); $('restart').setAttribute('aria-label', tr('restartAria'));
+    document.querySelector('#host summary').textContent = tr('host'); $('testerlb').textContent = tr('tester'); $('tester').placeholder = tr('testerPh');
+    $('copy').textContent = tr('copy'); $('unlock').textContent = tr('unlock'); $('wipe').textContent = tr('wipe'); $('hostmsg').textContent = '';
+    $('question').textContent = tr('question') + (LANG === 'en' ? EN.question : R.QUESTION) + (FORCED.length ? tr('off') + FORCED.map(mechName).join(', ') : '');
+  }
+  $('lang').addEventListener('click', () => {
+    LANG = LANG === 'en' ? 'ru' : 'en'; lset(LANG);
+    try { const u = new URL(location.href); u.searchParams.set('lang', LANG); history.replaceState(null, '', u); } catch (e) { /* адрес не меняем */ }
+    statics(); $('rulesbox').hidden = true;
+    if (!$('newrule').hidden) { seenCard.delete(li); showCard(); }
+    draw();
+  });
+  statics();
   const want = +q.get('level') - 1;
   open(want >= 0 && want < LV.length && unlocked(want) ? want : Math.max(0, LV.findIndex((l, i) => unlocked(i) && !(J.levels[l.id] || {}).won)));
 
@@ -491,22 +595,27 @@
     early: ['открыть дверь чулан–цветы', 'дрова', 'открыть дверь цветы–бельё'],
   };
   if (SELF) {
-    let pass = 0; const notes = [];
+    let pass = 0, cyr = 0; const notes = [], CYR = /[А-Яа-яЁё]/;
+    const scan = () => { if (LANG === 'en' && CYR.test(document.body.innerText)) { cyr++; if (cyr <= 3) console.log('CYR: ' + (document.body.innerText.match(/[^\n]*[А-Яа-яЁё][^\n]*/) || [''])[0]); } };
     LV.forEach((lv, i) => {
       open(i); let bad = '';
       for (const name of PLANS[lv.id] || []) {
         const el = [...document.querySelectorAll('[data-move]')].find(x => x.dataset.move === name);   // то, чего коснулся бы человек
-        if (!el) { bad = `нет касания «${name}»`; break; }
+        if (!el) { bad = LANG === 'en' ? 'missing tap' : `нет касания «${name}»`; break; }
         el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        scan();
       }
+      $('rules').click(); scan(); $('rules').click();
       const wide = document.documentElement.scrollWidth > window.innerWidth;
-      if (!bad && !R.won(S)) bad = 'не выиграно';
-      if (!bad && wide) bad = 'горизонтальная прокрутка';
-      if (!bad && (!PLANS[lv.id] || hist.length !== PLANS[lv.id].length)) bad = 'не тот счёт ходов';
-      if (!bad) pass++; notes.push(`${i + 1} ${lv.id}: ${bad || 'ок'}`);
+      const en = LANG === 'en';
+      if (!bad && !R.won(S)) bad = en ? 'not won' : 'не выиграно';
+      if (!bad && wide) bad = en ? 'horizontal scroll' : 'горизонтальная прокрутка';
+      if (!bad && (!PLANS[lv.id] || hist.length !== PLANS[lv.id].length)) bad = en ? 'wrong move count' : 'не тот счёт ходов';
+      if (!bad) pass++; notes.push(`${i + 1} ${lv.id}: ${bad || (en ? 'ok' : 'ок')}`);
     });
-    document.title = `SELFTEST ${pass}/${LV.length}`;
-    $('selftest').textContent = `SELFTEST ${pass}/${LV.length} — ` + notes.join('; ');
+    const tail = LANG === 'en' ? ` cyr:${cyr}` : '';
+    document.title = `SELFTEST ${pass}/${LV.length}${tail}`;
+    $('selftest').textContent = `SELFTEST ${pass}/${LV.length}${tail} — ` + notes.join('; ');
   }
 })();
 </script>

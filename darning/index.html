@@ -4,7 +4,8 @@
   «Штопка» — страница с картинкой без чисел. Логика целиком в rules.js и levels.js рядом (init, legal, apply, won,
   over, why, moveName); страница только читает поля состояния (layers, moths, marks, creases, left, off, events).
   Слои — толщина вязки и клубки внизу клетки; метка — призрак моли, точки-таймер и пунктир недостающих клубков.
-  Адрес: ?level=3 — уровень, ?all=1 — все уровни, ?off=id1,id2 — выключить механики, ?selftest=1 — самопроверка.
+  Адрес: ?level=3 — уровень, ?all=1 — все уровни, ?off=id1,id2 — выключить механики, ?selftest=1 — самопроверка,
+  ?lang=ru|en — язык (без параметра: сохранённый выбор, затем язык браузера). Тексты rules.js/levels.js переводятся здесь.
   Журнал плейтеста и хук window.GAME — того же формата, что в pipeline-game/kit/index.html.
 -->
 <head>
@@ -56,6 +57,9 @@
   #end button.main { background: var(--accent); color: #fff; border-color: var(--accent); }
   #controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   #controls button:disabled { opacity: .45; }
+  #langsw { display: inline-flex; margin-left: auto; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  #controls #langsw button { border: 0; border-radius: 0; padding: 8px 9px; font-size: 13px; background: var(--card); color: var(--soft); }
+  #controls #langsw button.on { background: var(--accent); color: #fff; font-weight: 700; }
   #host { margin-top: 28px; color: var(--soft); font-size: 15px; }
   #host > div { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   #host input { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; width: 13em; }
@@ -67,24 +71,25 @@
 </head>
 <body>
 <main>
-  <header><h1 id="name"></h1><nav id="levels" aria-label="Уровни"></nav></header>
+  <header><h1 id="name"></h1><nav id="levels"></nav></header>
   <section id="card"><h2 id="title"></h2><p id="hint"></p></section>
   <section id="newrule" class="box" hidden></section>
   <div id="hud"></div>
-  <div id="boardwrap"><canvas id="board" aria-label="Шаль"></canvas></div>
+  <div id="boardwrap"><canvas id="board"></canvas></div>
   <p id="say" aria-live="polite"></p>
   <section id="end" class="box" hidden></section>
   <div id="controls">
-    <button id="undo">Отменить ход</button>
-    <button id="restart">Заново</button>
-    <button id="rules">Правила</button>
+    <button id="undo"></button>
+    <button id="restart"></button>
+    <button id="rules"></button>
+    <span id="langsw"><button data-l="ru">RU</button><button data-l="en">EN</button></span>
   </div>
   <section id="rulesbox" class="box" hidden></section>
   <pre id="selftest" hidden></pre>
   <details id="host">
-    <summary>Для ведущего теста</summary>
-    <div><label>Тестер: <input id="tester" placeholder="номер: Т1, Т2…" autocomplete="off"></label></div>
-    <div><button id="copy">Скопировать журнал</button><button id="unlock">Открыть все уровни</button><button id="wipe">Стереть журнал</button><span id="hostmsg"></span></div>
+    <summary id="hostT"></summary>
+    <div><label><span id="testerL"></span> <input id="tester" autocomplete="off"></label></div>
+    <div><button id="copy"></button><button id="unlock"></button><button id="wipe"></button><span id="hostmsg"></span></div>
     <textarea id="dump" hidden readonly></textarea>
   </details>
   <p id="question"></p>
@@ -108,17 +113,110 @@
   let seen = []; try { seen = JSON.parse(localStorage.getItem(SEEN)) || []; } catch (e) { seen = []; }
   const creaseDir = {};                                   // клетка залома → 'v' | 'h' (направление складки для картинки)
 
-  // Подсказки уровней словами картинки (смысл — как в levels.js, без чисел).
-  const HINTS = {
-    first: 'Под меткой к сроку должно быть столько клубков, сколько в пунктире.',
-    plug: 'В конце сработают две метки, а место для моли одно. В плотной вязке моль гибнет.',
-    reach: 'Обе метки сработают сразу, а соседям почти нечего отдать.',
-    ferry: 'Вторая метка далеко и сработает позже. Какой лоскут не жалко?',
-    wait: 'Рядом с молью метке нужно клубком больше. Куда моль поползёт после хода?',
-    chain: 'Новая моль сядет рядом с другой меткой.',
-    give: 'Обе метки сработают после первого хода. Какую из них можно спасти?',
-    exam: 'Четыре метки и две моли. Какую метку не спасти?',
+  // ------------------------------------------------ язык: ?lang=ru|en → сохранённый выбор → язык браузера (ru* — русский)
+  const LANGKEY = 'darning:lang';
+  let LANG = (() => { const p = q.get('lang'); if (p === 'ru' || p === 'en') return p;
+    try { const v = localStorage.getItem(LANGKEY); if (v === 'ru' || v === 'en') return v; } catch (e) { /* нет памяти — язык браузера */ }
+    return /^ru/i.test(navigator.language || '') ? 'ru' : 'en'; })();
+  const plRu = (n, a, b, c) => (n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? b : c);
+  const ICONS = {
+    moth: ['<canvas class="sw" data-k="L0"></canvas><canvas class="sw" data-k="L1"></canvas><canvas class="sw" data-k="L2"></canvas><canvas class="sw" data-k="L3"></canvas>',
+           '<canvas class="sw wide" data-k="pour"></canvas>', '<canvas class="sw" data-k="mark"></canvas>', '<canvas class="sw wide" data-k="moth"></canvas>', ''],
+    fold: ['<canvas class="sw w3" data-k="fold"></canvas>'],
+    brood: ['<canvas class="sw wide" data-k="mark3"></canvas>', '<canvas class="sw" data-k="zz"></canvas>'],
   };
+  // Тексты страницы. Названия и подсказки уровней, правила механик, причина проигрыша и события rules.js —
+  // переведены здесь по id уровня/механики и по виду события; сами rules.js и levels.js не меняются.
+  const TXT = {
+    ru: {
+      name: R.NAME, question: R.QUESTION, qPrefix: 'Вопрос прототипа: ', offPrefix: ' · Выключено: ',
+      levels: 'Уровни', level: n => `Уровень ${n}`, board: 'Шаль', undo: 'Отменить ход', restart: 'Заново', rules: 'Правила',
+      host: 'Для ведущего теста', tester: 'Тестер:', testerPh: 'номер: Т1, Т2…', copy: 'Скопировать журнал', unlock: 'Открыть все уровни', wipe: 'Стереть журнал',
+      copied: 'Журнал скопирован.', copyManual: 'Скопируйте журнал из поля ниже.', wipeArm: 'Нажмите ещё раз — журнал и пройденные уровни сотрутся.', wiped: 'Журнал стёрт.',
+      got: 'Понятно', moves: 'Ходы', room: 'Места для моли', movesAria: n => `Осталось ходов: ${n}`, mothsAria: (n, l) => `Моли: ${n} из ${l}`,
+      sel: fold => 'Стрелка — переложить клубок.' + (fold ? ' Дуга — сложить лоскут целиком, здесь будет дырка.' : '') + ' Ещё касание — отмена.',
+      start: 'Коснитесь клетки, из которой взять шерсть.',
+      win: n => `Шаль сбережена! Уровень пройден за ${n} ${plRu(n, 'ход', 'хода', 'ходов')}.`, next: 'Дальше', again: 'Сыграть ещё раз',
+      last: 'Это был последний уровень. Спасибо, что сыграли!', why: X => R.why(X),
+      exact: 'Точная запись правил', exactNote: 'Слой шерсти — один клубок внизу клетки; число метки — клубки в пунктире.',
+      titles: {}, mech: {},
+      hints: {
+        first: 'Под меткой к сроку должно быть столько клубков, сколько в пунктире.',
+        plug: 'В конце сработают две метки, а место для моли одно. В плотной вязке моль гибнет.',
+        reach: 'Обе метки сработают сразу, а соседям почти нечего отдать.',
+        ferry: 'Вторая метка далеко и сработает позже. Какой лоскут не жалко?',
+        wait: 'Рядом с молью метке нужно клубком больше. Куда моль поползёт после хода?',
+        chain: 'Новая моль сядет рядом с другой меткой.',
+        give: 'Обе метки сработают после первого хода. Какую из них можно спасти?',
+        exam: 'Четыре метки и две моли. Какую метку не спасти?',
+      },
+      cards: {
+        moth: ['Как играть', 'Как играть', ['Дырка, тонко, плотнее, плотно. Клубки внизу — сколько там шерсти.',
+          'Коснитесь клетки, потом соседней — один клубок переедет туда.',
+          'Метка: сюда прилетит моль, когда погаснут точки. Клубков меньше, чем в пунктире, — моль заведётся. В дырке заводится сама.',
+          'Моль ползёт по стрелке в самое тонкое место и утягивает оттуда клубок. В плотной вязке гибнет.',
+          'Продержитесь все ходы и не пустите молей больше, чем мест над шалью.']],
+        fold: ['Новое: сгиб', 'Сгиб', ['Коснитесь клетки, потом клетки через одну (значок с дугой). Лоскут ляжет туда целиком, на его месте будет дырка, посередине — складка. Сгиб через складку рвёт шаль.']],
+        brood: ['Новое: моль плодится', 'Моль плодится', ['Рядом с молью метке нужно клубком больше.',
+          'Моль, что два хода сидит одна и не ползёт, улетает. Zz — улетит после хода. Ход, когда она завелась, тоже считается.']],
+      },
+      ev: { fold: 'Лоскут сложен: на его месте дырка, посередине складка.', kill: 'Моль погибла в плотной вязке.', gone: 'Метка пропала: там уже сидит моль.',
+            bare: 'В дырке завелась моль.', short: 'Метке не хватило шерсти — завелась моль.', ok: 'Метка не страшна: шерсти хватило.',
+            drag: 'Моль переползла и утянула клубок.', crawl: 'Моль переползла.', flew: 'Моль заскучала одна и улетела.', saved: 'Шаль сбережена!' },
+      st: { won: 'победа', notWon: 'нет победы', in: 'за', reselect: 'повторное касание не сняло выбор', before: 'перед', noSel: 'не выбралась', noMove: 'не сходилось',
+            checked: (a, b, c) => `сверено с R.view: меток ${a}, стрелок моли ${b}, знаков Zz ${c}`, mark: 'метка', arrows: 'стрелки', cyr: 'кириллица' },
+    },
+    en: {
+      name: 'Darning', qPrefix: 'Prototype question: ', offPrefix: ' · Off: ',
+      question: 'Do players choose between “plug the moth”, “trap it and wait” and “give up a mark with a fold”, or do they clear levels by just topping up the nearest mark?',
+      levels: 'Levels', level: n => `Level ${n}`, board: 'Shawl', undo: 'Undo', restart: 'Restart', rules: 'Rules',
+      host: 'For the test host', tester: 'Tester:', testerPh: 'number: T1, T2…', copy: 'Copy log', unlock: 'Unlock all levels', wipe: 'Erase log',
+      copied: 'Log copied.', copyManual: 'Copy the log from the box below.', wipeArm: 'Tap again to erase the log and completed levels.', wiped: 'Log erased.',
+      got: 'Got it', moves: 'Moves', room: 'Room for moths', movesAria: n => `Moves left: ${n}`, mothsAria: (n, l) => `Moths: ${n} of ${l}`,
+      sel: fold => 'Arrow: move one ball of yarn.' + (fold ? ' Arc: fold the whole patch over, leaving a hole here.' : '') + ' Tap again to cancel.',
+      start: 'Tap a square to take yarn from.',
+      win: n => `Shawl saved! Level done in ${n} ${n === 1 ? 'move' : 'moves'}.`, next: 'Next', again: 'Play again',
+      last: 'That was the last level. Thanks for playing!',
+      why: X => (X.lost === 'tear' ? 'The shawl tore: a second fold went across an old crease.' : `Too many moths: only ${X.level.limit} allowed. The shawl is lost.`),
+      exact: 'Exact rules', exactNote: 'One layer of wool is one ball of yarn at the bottom of a square; a mark’s number is the balls in its dotted outline.',
+      titles: { first: 'Two marks', plug: 'Make room', reach: 'Over a square', ferry: 'The far mark', wait: 'Trap and wait', chain: 'Moth after moth', give: 'Give up a mark', exam: 'The whole shawl' },
+      hints: {
+        first: 'By the deadline, a mark needs as many balls of yarn as its dotted outline.',
+        plug: 'Two marks go off at the end, but there’s room for only one moth. Thick knit kills moths.',
+        reach: 'Both marks go off at once, and the neighbours have almost nothing to give.',
+        ferry: 'The second mark is far away and goes off later. Which patch can you spare?',
+        wait: 'Next to a moth, a mark needs one more ball. Where will the moth crawl after your move?',
+        chain: 'A new moth will land next to another mark.',
+        give: 'Both marks go off after your first move. Which one can you save?',
+        exam: 'Four marks and two moths. Which mark can’t be saved?',
+      },
+      mech: {
+        moth: { name: 'Moths', rule: 'Move one layer at a time to a neighbouring square without going over the moth limit. A moth appears in a bare square, and in a square where a mark goes off while it has fewer layers than the mark’s number. Each move, a moth crawls, if it can, to the thinnest neighbour with fewer than 3 layers, dragging one layer back from it; at 3 layers it dies.' },
+        fold: { name: 'Fold', rule: 'Tap a square, then the square two steps away in a straight line (neither may hold a moth): all layers of the first land on the second, the first becomes bare, and the one in between gets a crease. Folding across a crease tears the shawl.' },
+        brood: { name: 'Moths breed', rule: 'A mark next to a moth needs one more. A moth that stays put for two moves in a row with no moths next to it flies away; the move it appeared on counts too.' },
+      },
+      cards: {
+        moth: ['How to play', 'How to play', ['Hole, thin, thicker, thick. The balls of yarn at the bottom show how much wool is there.',
+          'Tap a square, then a neighbour: one ball of yarn moves over.',
+          'Mark: a moth lands here when the dots run out. Fewer balls than the dotted ones, and a moth moves in. A hole gets a moth on its own.',
+          'A moth crawls along its arrow to the thinnest spot and drags a ball back from there. Thick knit kills it.',
+          'Last all the moves, and don’t let in more moths than the spots above the shawl.']],
+        fold: ['New: fold', 'Fold', ['Tap a square, then the one two steps away (arc badge). The whole patch lands there, leaving a hole behind and a crease in between. Folding across a crease tears the shawl.']],
+        brood: ['New: moths breed', 'Moths breed', ['Next to a moth, a mark needs one more ball.',
+          'A moth that sits alone without crawling for two moves flies away. Zz means it leaves after this move. The move it appeared on counts too.']],
+      },
+      ev: { fold: 'Patch folded: a hole where it was, a crease in between.', kill: 'A moth died in thick knit.', gone: 'Mark gone: a moth already sits there.',
+            bare: 'A moth moved into the hole.', short: 'Not enough wool for the mark, so a moth moved in.', ok: 'Mark passed: enough wool.',
+            drag: 'A moth crawled over and dragged a ball of yarn.', crawl: 'A moth crawled over.', flew: 'A lonely moth got bored and flew off.', saved: 'Shawl saved!' },
+      st: { won: 'won', notWon: 'not won', in: 'in', reselect: 'second tap did not clear the selection', before: 'before', noSel: 'could not select', noMove: 'move failed',
+            checked: (a, b, c) => `checked against R.view: marks ${a}, moth arrows ${b}, Zz signs ${c}`, mark: 'mark', arrows: 'arrows', cyr: 'Cyrillic' },
+    },
+  };
+  const t = k => TXT[LANG][k];
+  const levelTitle = lv => t('titles')[lv.id] || lv.title;
+  const mechName = id => (t('mech')[id] || mech(id) || { name: id }).name;
+  const mechRule = id => (t('mech')[id] || mech(id)).rule;
+
   // Верные решения из games/darning/check.json (поле plan) — для ?selftest=1.
   const PLANS = {
     first: ['a1→b1', 'b1→c1', 'b1→a1'],
@@ -498,29 +596,28 @@
   const offOf = lv => OTHERS.filter(m => !lv.uses.includes(m) || FORCED.includes(m));
   const firstUse = i => LV[i].uses.filter(m => !LV.slice(0, i).some(l => l.uses.includes(m)));
   const unlocked = i => openAll || i === 0 || LV.slice(0, i).every(l => (J.levels[l.id] || {}).won);
-  let say = '';
+  let say = [];
   function open(i) {
     if (i < 0 || i >= LV.length) return false;
     if (S) note('leave');
-    li = i; S = R.init(LV[li], offOf(LV[li])); hist = []; sel = null; anim = null; say = ''; stamp = Date.now();
+    li = i; S = R.init(LV[li], offOf(LV[li])); hist = []; sel = null; anim = null; say = []; stamp = Date.now();
     rec().opened += 1; note('open'); $('rulesbox').hidden = true; layout(); draw(); return true;
   }
-  function summary(ev) {                                   // короткий пересказ шага мира словами картинки
-    const out = [];
-    const add = s => { if (!out.includes(s)) out.push(s); };
+  function summary(ev) {                                   // короткий пересказ шага мира словами картинки (ключи — на любом языке)
+    const out = [], add = k => { if (!out.includes(k)) out.push(k); };
     for (const e of ev) {
-      if (/^Сгиб/.test(e)) add('Лоскут сложен: на его месте дырка, посередине складка.');
-      else if (/погибла/.test(e)) add('Моль погибла в плотной вязке.');
-      else if (/исчезла/.test(e)) add('Метка пропала: там уже сидит моль.');
-      else if (/голой клетке/.test(e)) add('В дырке завелась моль.');
-      else if (/было \d+ — завелась/.test(e)) add('Метке не хватило шерсти — завелась моль.');
-      else if (/моли нет/.test(e)) add('Метка не страшна: шерсти хватило.');
-      else if (/утянула/.test(e)) add('Моль переползла и утянула клубок.');
-      else if (/переползла/.test(e)) add('Моль переползла.');
-      else if (/улетела/.test(e)) add('Моль заскучала одна и улетела.');
-      else if (/^Отсчёт кончился/.test(e)) add('Шаль сбережена!');
+      if (/^Сгиб/.test(e)) add('fold');
+      else if (/погибла/.test(e)) add('kill');
+      else if (/исчезла/.test(e)) add('gone');
+      else if (/голой клетке/.test(e)) add('bare');
+      else if (/было \d+ — завелась/.test(e)) add('short');
+      else if (/моли нет/.test(e)) add('ok');
+      else if (/утянула/.test(e)) add('drag');
+      else if (/переползла/.test(e)) add('crawl');
+      else if (/улетела/.test(e)) add('flew');
+      else if (/^Отсчёт кончился/.test(e)) add('saved');
     }
-    return out.join(' ');
+    return out;
   }
   function act(move, direct) {                                           // direct — ход-объект; иначе ход ищется по имени
     if (R.over(S)) return false;
@@ -536,8 +633,8 @@
     else if (R.over(S)) { r.fails += 1; note('fail'); }
     draw(); return true;
   }
-  function undo() { if (!hist.length || R.won(S)) return false; anim = null; S = hist.pop(); sel = null; say = ''; rec().undos += 1; note('undo'); draw(); return true; }
-  function restart() { anim = null; S = R.init(LV[li], offOf(LV[li])); hist = []; sel = null; say = ''; rec().restarts += 1; note('restart'); draw(); return true; }
+  function undo() { if (!hist.length || R.won(S)) return false; anim = null; S = hist.pop(); sel = null; say = []; rec().undos += 1; note('undo'); draw(); return true; }
+  function restart() { anim = null; S = R.init(LV[li], offOf(LV[li])); hist = []; sel = null; say = []; rec().restarts += 1; note('restart'); draw(); return true; }
   // Касание клетки: первое — выбрать «что», второе — «куда»; повторное касание выбранной снимает выбор.
   function tapCell(x, y) {
     anim = null;                                                          // касание во время анимации просто досматривает её до конца
@@ -555,46 +652,36 @@
   });
 
   // ------------------------------------------------ карточки правил
-  const RULECARD = {
-    moth: ['Как играть', [
-      ['<canvas class="sw" data-k="L0"></canvas><canvas class="sw" data-k="L1"></canvas><canvas class="sw" data-k="L2"></canvas><canvas class="sw" data-k="L3"></canvas>', 'Дырка, тонко, плотнее, плотно. Клубки внизу — сколько там шерсти.'],
-      ['<canvas class="sw wide" data-k="pour"></canvas>', 'Коснитесь клетки, потом соседней — один клубок переедет туда.'],
-      ['<canvas class="sw" data-k="mark"></canvas>', 'Метка: сюда прилетит моль, когда погаснут точки. Клубков меньше, чем в пунктире, — моль заведётся. В дырке заводится сама.'],
-      ['<canvas class="sw wide" data-k="moth"></canvas>', 'Моль ползёт по стрелке в самое тонкое место и утягивает оттуда клубок. В плотной вязке гибнет.'],
-      ['', 'Продержитесь все ходы и не пустите молей больше, чем мест над шалью.']]],
-    fold: ['Новое: сгиб', [
-      ['<canvas class="sw w3" data-k="fold"></canvas>', 'Коснитесь клетки, потом клетки через одну (значок с дугой). Лоскут ляжет туда целиком, на его месте будет дырка, посередине — складка. Сгиб через складку рвёт шаль.']]],
-    brood: ['Новое: моль плодится', [
-      ['<canvas class="sw wide" data-k="mark3"></canvas>', 'Рядом с молью метке нужно клубком больше.'],
-      ['<canvas class="sw" data-k="zz"></canvas>', 'Моль, что два хода сидит одна и не ползёт, улетает. Zz — улетит после хода. Ход, когда она завелась, тоже считается.']]],
-  };
-  const cardHTML = (id, ref) => { const [t, rows] = RULECARD[id]; return `<b class="t">${esc(ref ? t.replace('Новое: ', '').replace(/^./, c => c.toUpperCase()) : t)}</b>` + rows.map(([ic, tx]) => `<div class="rr">${ic ? `<span class="ic">${ic}</span>` : ''}<span>${esc(tx)}</span></div>`).join(''); };
+  const cardHTML = (id, ref) => { const [title, refTitle, rows] = t('cards')[id];
+    return `<b class="t">${esc(ref ? refTitle : title)}</b>` + rows.map((tx, i) => { const ic = ICONS[id][i] || '';
+      return `<div class="rr">${ic ? `<span class="ic">${ic}</span>` : ''}<span>${esc(tx)}</span></div>`; }).join(''); };
+  const rulesHTML = ids => ids.map(m => cardHTML(m, true)).join('<br>') + `<details><summary>${esc(t('exact'))}</summary><p>${esc(t('exactNote'))}</p>` +
+    ids.map(m => `<p><b>${esc(mechName(m))}.</b> ${esc(mechRule(m))}</p>`).join('') + '</details>';
   const paintSwatches = el => el.querySelectorAll('canvas.sw').forEach(swatch);
 
   // ------------------------------------------------ DOM
   function draw() {
     const lv = LV[li], ended = R.over(S), won = R.won(S);
-    $('levels').innerHTML = LV.map((l, i) => `<button data-i="${i}" class="${i === li ? 'cur ' : ''}${(J.levels[l.id] || {}).won ? 'won' : ''}" ${unlocked(i) ? '' : 'disabled'} aria-label="Уровень ${i + 1}">${i + 1}</button>`).join('');
+    $('levels').innerHTML = LV.map((l, i) => `<button data-i="${i}" class="${i === li ? 'cur ' : ''}${(J.levels[l.id] || {}).won ? 'won' : ''}" ${unlocked(i) ? '' : 'disabled'} aria-label="${esc(t('level')(i + 1))}">${i + 1}</button>`).join('');
     const cur = $('levels').children[li];
     $('levels').scrollLeft = cur.offsetLeft - $('levels').offsetLeft - ($('levels').clientWidth - cur.offsetWidth) / 2;
-    $('title').textContent = `${li + 1}. ${lv.title}`; $('hint').textContent = HINTS[lv.id] || lv.hint;
-    const fresh = (li === 0 ? [R.MECHANICS[0].id] : []).concat(firstUse(li)).filter(m => !FORCED.includes(m) && RULECARD[m] && !seen.includes(m));
+    $('title').textContent = `${li + 1}. ${levelTitle(lv)}`; $('hint').textContent = t('hints')[lv.id] || lv.hint;
+    const fresh = (li === 0 ? [R.MECHANICS[0].id] : []).concat(firstUse(li)).filter(m => !FORCED.includes(m) && t('cards')[m] && !seen.includes(m));
     const nr = $('newrule'); nr.hidden = !fresh.length || SELFTEST;
-    if (fresh.length && nr.dataset.ids !== fresh.join()) { nr.dataset.ids = fresh.join();
-      nr.innerHTML = fresh.map(cardHTML).join('<br>') + '<button class="ok" data-seen="' + fresh.join(',') + '">Понятно</button>'; paintSwatches(nr); }
+    if (fresh.length && nr.dataset.ids !== fresh.join() + LANG) { nr.dataset.ids = fresh.join() + LANG;
+      nr.innerHTML = fresh.map(m => cardHTML(m)).join('<br>') + `<button class="ok" data-seen="${fresh.join(',')}">${esc(t('got'))}</button>`; paintSwatches(nr); }
     const n = S.moths.length, lim = S.level.limit;
-    $('hud').innerHTML = `<span class="pill${S.left <= 1 && !ended ? ' warn' : ''}" aria-label="Осталось ходов: ${S.left}">Ходы <canvas id="hT"></canvas></span>` +
-      `<span class="pill${n >= lim ? ' warn' : ''}" aria-label="Моли: ${n} из ${lim}">Места для моли <canvas id="hM"></canvas></span>`;
+    $('hud').innerHTML = `<span class="pill${S.left <= 1 && !ended ? ' warn' : ''}" aria-label="${esc(t('movesAria')(S.left))}">${esc(t('moves'))} <canvas id="hT"></canvas></span>` +
+      `<span class="pill${n >= lim ? ' warn' : ''}" aria-label="${esc(t('mothsAria')(n, lim))}">${esc(t('room'))} <canvas id="hM"></canvas></span>`;
     hudIcons($('hT'), 'turns', S.left, S.level.turns); hudIcons($('hM'), 'moths', n, lim);
-    let line = say;
-    if (sel && !ended) { const go = R.legal(S).filter(m => cellName(m.fx, m.fy) === sel);
-      line = 'Стрелка — переложить клубок.' + (go.some(m => m.fold) ? ' Дуга — сложить лоскут целиком, здесь будет дырка.' : '') + ' Ещё касание — отмена.'; }
-    else if (!line && !ended && !hist.length) line = 'Коснитесь клетки, из которой взять шерсть.';
+    let line = say.map(k => t('ev')[k]).join(' ');
+    if (sel && !ended) line = t('sel')(R.legal(S).some(m => m.fold && cellName(m.fx, m.fy) === sel));
+    else if (!line && !ended && !hist.length) line = t('start');
     $('say').textContent = line;
     const end = $('end'); end.hidden = !ended; end.className = 'box ' + (won ? 'win' : 'lose');
-    if (won) end.innerHTML = `<b>Шаль сбережена! Уровень пройден за ${hist.length} ${hist.length % 10 === 1 && hist.length % 100 !== 11 ? 'ход' : hist.length % 10 >= 2 && hist.length % 10 <= 4 && (hist.length % 100 < 12 || hist.length % 100 > 14) ? 'хода' : 'ходов'}.</b><br>` +
-      (li + 1 < LV.length ? '<button class="main" data-do="next">Дальше</button>' : 'Это был последний уровень. Спасибо, что сыграли!<br>') + '<button data-do="restart">Сыграть ещё раз</button>';
-    else if (ended) end.innerHTML = `<b>${esc(R.why(S))}</b><br><button class="main" data-do="undo">Отменить ход</button><button data-do="restart">Заново</button>`;
+    if (won) end.innerHTML = `<b>${esc(t('win')(hist.length))}</b><br>` +
+      (li + 1 < LV.length ? `<button class="main" data-do="next">${esc(t('next'))}</button>` : `${esc(t('last'))}<br>`) + `<button data-do="restart">${esc(t('again'))}</button>`;
+    else if (ended) end.innerHTML = `<b>${esc(t('why')(S))}</b><br><button class="main" data-do="undo">${esc(t('undo'))}</button><button data-do="restart">${esc(t('restart'))}</button>`;
     $('undo').disabled = !hist.length || won;
     paint(performance.now());                              // поле перерисовывается сразу, не дожидаясь кадра
   }
@@ -610,19 +697,33 @@
   $('rules').addEventListener('click', () => { const box = $('rulesbox'); box.hidden = !box.hidden;
     if (!box.hidden) { rec().rules_opened += 1; note('rules');
       const ids = [R.MECHANICS[0].id].concat(LV[li].uses).filter(m => !FORCED.includes(m));
-      box.innerHTML = ids.map(m => cardHTML(m, true)).join('<br>') + '<details><summary>Точная запись правил</summary><p>Слой шерсти — один клубок внизу клетки; число метки — клубки в пунктире.</p>' +
-        ids.map(m => `<p><b>${esc(mech(m).name)}.</b> ${esc(mech(m).rule)}</p>`).join('') + '</details>';
-      paintSwatches(box); box.scrollIntoView({ block: 'nearest' }); } });
+      box.innerHTML = rulesHTML(ids); paintSwatches(box); box.scrollIntoView({ block: 'nearest' }); } });
   $('tester').value = J.tester; $('tester').addEventListener('input', e => { J.tester = e.target.value; store.set(J); });
   $('copy').addEventListener('click', () => { note('copy'); const text = JSON.stringify(J), dump = $('dump'); dump.value = text; dump.hidden = false; dump.select();
-    const done = ok => { $('hostmsg').textContent = ok ? 'Журнал скопирован.' : 'Скопируйте журнал из поля ниже.'; };
+    const done = ok => { $('hostmsg').textContent = ok ? t('copied') : t('copyManual'); };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => done(true), () => done(false)); else done(false); });
   $('unlock').addEventListener('click', () => { openAll = true; draw(); });
-  $('wipe').addEventListener('click', () => { if (!wipeArmed) { wipeArmed = true; $('hostmsg').textContent = 'Нажмите ещё раз — журнал и пройденные уровни сотрутся.'; return; }
-    wipeArmed = false; J = blank(); store.set(J); $('tester').value = ''; $('dump').hidden = true; $('hostmsg').textContent = 'Журнал стёрт.'; S = null; open(0); });
+  $('wipe').addEventListener('click', () => { if (!wipeArmed) { wipeArmed = true; $('hostmsg').textContent = t('wipeArm'); return; }
+    wipeArmed = false; J = blank(); store.set(J); $('tester').value = ''; $('dump').hidden = true; $('hostmsg').textContent = t('wiped'); S = null; open(0); });
   document.addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey) return;
     if (e.key === 'z' || e.key === 'я') undo(); else if (e.key === 'r' || e.key === 'к') restart(); else if (e.key === 'Escape' && sel) { sel = null; draw(); } });
   window.addEventListener('resize', () => { if (S) { layout(); draw(); } });
+  function applyLang() {                                   // всё статичное на странице — на текущем языке
+    document.documentElement.lang = LANG;
+    $('name').textContent = t('name'); $('levels').setAttribute('aria-label', t('levels')); $('board').setAttribute('aria-label', t('board'));
+    for (const id of ['undo', 'restart', 'rules']) $(id).textContent = t(id);
+    $('hostT').textContent = t('host'); $('testerL').textContent = t('tester'); $('tester').placeholder = t('testerPh');
+    for (const id of ['copy', 'unlock', 'wipe']) $(id).textContent = t(id);
+    $('hostmsg').textContent = '';
+    $('question').textContent = t('qPrefix') + t('question') + (FORCED.length ? t('offPrefix') + FORCED.map(mechName).join(', ') : '');
+    document.title = `${t('name')} — ${t('question')}`;           // в самопроверке итог перепишет заголовок
+    document.querySelectorAll('#langsw button').forEach(b => { b.classList.toggle('on', b.dataset.l === LANG); b.setAttribute('aria-pressed', String(b.dataset.l === LANG)); });
+  }
+  $('langsw').addEventListener('click', e => { const b = e.target.closest('button[data-l]'); if (!b || b.dataset.l === LANG) return;
+    LANG = b.dataset.l; try { localStorage.setItem(LANGKEY, LANG); } catch (err) { /* выбор останется до перезагрузки */ }
+    try { const u = new URL(location.href); u.searchParams.set('lang', LANG); history.replaceState(null, '', u); } catch (err) { /* адрес не обновится */ }
+    applyLang(); if (S) draw();
+    const box = $('rulesbox'); if (!box.hidden) { box.innerHTML = rulesHTML([R.MECHANICS[0].id].concat(LV[li].uses).filter(m => !FORCED.includes(m))); paintSwatches(box); } });
 
   // ------------------------------------------------ хук для проверки в браузере: боты играют через ту же страницу
   window.GAME = {
@@ -638,40 +739,53 @@
     const v = R.view(S, null), bad = [];
     CHK.marks += S.marks.length; CHK.zz += S.moths.filter(o => leaving(S, o)).length;
     for (const k of S.marks) { const it = v.items.find(i => i.corner && i.x === k.x && i.y === k.y && /^🎯/.test(i.glyph));
-      if (!it || +it.glyph.replace('🎯', '') !== need(S, k)) bad.push('метка ' + cellName(k.x, k.y)); }
+      if (!it || +it.glyph.replace('🎯', '') !== need(S, k)) bad.push(t('st').mark + ' ' + cellName(k.x, k.y)); }
     const warn = v.lines.filter(l => l.tone === 'warn'), theirs = [];
     for (let i = 0; i < warn.length; i += 3) { const l = warn[i], dx = Math.sign(Math.round((l.x2 - l.x1) * 100)), dy = Math.sign(Math.round((l.y2 - l.y1) * 100));
       const fx = Math.round(l.x1 - dx * .15), fy = Math.round(l.y1 - dy * .15); theirs.push(`${cellName(fx, fy)}>${cellName(fx + dx, fy + dy)}${l.dash ? '~' : ''}`); }
     const mine = []; CHK.arrows += theirs.length;
     for (const o of S.moths) { const to = step(S, o); if (to) mine.push(`${cellName(o.x, o.y)}>${cellName(to[0], to[1])}`); }
     for (const [x, y] of spawns(S)) { const to = step(S, { x, y }); if (to) mine.push(`${cellName(x, y)}>${cellName(to[0], to[1])}~`); }
-    if (theirs.slice().sort().join() !== mine.slice().sort().join()) bad.push(`стрелки ${mine.join(' ')} ≠ ${theirs.join(' ')}`);
+    if (theirs.slice().sort().join() !== mine.slice().sort().join()) bad.push(`${t('st').arrows} ${mine.join(' ')} ≠ ${theirs.join(' ')}`);
     for (const o of S.moths) { const z = v.items.some(i => i.glyph === '💤' && i.x === o.x && i.y === o.y + 0.62); if (z !== leaving(S, o)) bad.push('Zz ' + cellName(o.x, o.y)); }
     return bad;
   }
   function selftest() {
-    openAll = true; const lines = []; let ok = 0;
+    openAll = true; const lines = [], T = t('st'); let ok = 0, cyr = 0;
+    const CYR = /[А-Яа-яЁё]/, en = LANG === 'en';
+    const noCyr = (where, text) => { if (en && CYR.test(text)) { cyr++; return [`${T.cyr}: ${where} «${(text.match(/[^\n]*[А-Яа-яЁё][^\n]*/) || [''])[0].slice(0, 60)}»`]; } return []; };
     for (let i = 0; i < LV.length; i++) {
       const id = LV[i].id, plan = PLANS[id] || [], errs = []; open(i);
-      if (i === 0) { tapCell(...parse(plan[0].split('→')[0])); tapCell(...parse(plan[0].split('→')[0])); if (sel !== null) errs.push('повторное касание не сняло выбор'); }
+      errs.push(...noCyr('open', document.body.innerText));
+      if (i === 0) { tapCell(...parse(plan[0].split('→')[0])); errs.push(...noCyr('select', document.body.innerText));
+        tapCell(...parse(plan[0].split('→')[0])); if (sel !== null) errs.push(T.reselect); }
       for (const name of plan) {
-        errs.push(...consistent().map(b => `перед ${name}: ${b}`));
+        errs.push(...consistent().map(b => `${T.before} ${name}: ${b}`));
         const [a, b] = name.split('→').map(parse);
-        if (!tapCell(a[0], a[1]) || sel !== cellName(a[0], a[1])) { errs.push(`не выбралась ${name}`); break; }
-        const before = hist.length; if (!tapCell(b[0], b[1]) || hist.length !== before + 1) { errs.push(`не сходилось ${name}`); break; }
+        if (!tapCell(a[0], a[1]) || sel !== cellName(a[0], a[1])) { errs.push(`${T.noSel} ${name}`); break; }
+        const before = hist.length; if (!tapCell(b[0], b[1]) || hist.length !== before + 1) { errs.push(`${T.noMove} ${name}`); break; }
+        errs.push(...noCyr(name, document.body.innerText));                         // после каждого хода
+      }
+      errs.push(...noCyr('end', document.body.innerText + '\n' + $('end').innerText));   // экран конца уровня
+      if (en && i === 0) {                                  // проигрыш и все карточки правил — тоже без кириллицы
+        open(2); tapCell(1, 0); tapCell(0, 0); errs.push(...noCyr('lose', $('end').innerText + '\n' + document.body.innerText)); open(0);
+        const ids = R.MECHANICS.map(m => m.id);
+        errs.push(...noCyr('rules', rulesHTML(ids).replace(/<[^>]+>/g, ' ')));
+        errs.push(...noCyr('cards', ids.map(m => cardHTML(m)).join(' ').replace(/<[^>]+>/g, ' ')));
+        errs.push(...noCyr('host', $('host').textContent + ' ' + $('tester').placeholder + ' ' + document.title));
+        open(i); for (const name of plan) act(name);        // вернуть уровень в выигранное состояние для итога
       }
       const pass = R.won(S) && !errs.length; if (pass) ok++;
-      lines.push(`${pass ? 'ok  ' : 'FAIL'} ${i + 1}. ${id} — ${R.won(S) ? 'победа' : 'нет победы'} за ${hist.length}/${plan.length}${errs.length ? ' · ' + errs.join('; ') : ''}`);
+      lines.push(`${pass ? 'ok  ' : 'FAIL'} ${i + 1}. ${id} — ${R.won(S) ? T.won : T.notWon} ${T.in} ${hist.length}/${plan.length}${errs.length ? ' · ' + errs.join('; ') : ''}`);
     }
-    const el = $('selftest'); el.hidden = false; el.textContent = `SELFTEST ${ok}/${LV.length}\n` + lines.join('\n') + `\nсверено с R.view: меток ${CHK.marks}, стрелок моли ${CHK.arrows}, знаков Zz ${CHK.zz}`;
-    document.title = `SELFTEST ${ok}/${LV.length}`;
+    const head = `SELFTEST ${ok}/${LV.length}` + (en ? ` cyr:${cyr}` : '');
+    const el = $('selftest'); el.hidden = false; el.textContent = `${head} (lang=${LANG})\n` + lines.join('\n') + '\n' + T.checked(CHK.marks, CHK.arrows, CHK.zz);
+    document.title = head;
   }
 
-  $('name').textContent = R.NAME;
-  $('question').textContent = 'Вопрос прототипа: ' + R.QUESTION + (FORCED.length ? ' · Выключено: ' + FORCED.map(m => (mech(m) || { name: m }).name).join(', ') : '');
+  applyLang();
   if (SELFTEST) { selftest(); }
   else {
-    document.title = `${R.NAME} — ${R.QUESTION}`;
     const want = +q.get('level') - 1;
     open(want >= 0 && want < LV.length && unlocked(want) ? want : Math.max(0, LV.findIndex((l, i) => unlocked(i) && !(J.levels[l.id] || {}).won)));
   }
