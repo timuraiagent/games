@@ -1,90 +1,86 @@
 <!doctype html>
 <html lang="ru">
 <!--
-  ОБОЛОЧКА ПРОТОТИПА (pipeline-game, этап 4). Об игре страница ничего не знает: всё берёт из rules.js и levels.js,
-  которые лежат рядом. Править этот файл под игру не нужно; если игре не хватает оболочки — это повод упростить
-  игру, а не дописывать страницу. Что умеет: рисует view(), ловит касания, показывает правило при первом
-  появлении механики, отмена хода и «заново», журнал плейтеста, хук window.GAME для проверки в браузере.
-  Адрес: ?level=3 — открыть уровень, ?all=1 — открыть все уровни, ?off=id1,id2 — выключить механики на всех уровнях.
+  «Штопка» — страница с картинкой без чисел. Логика целиком в rules.js и levels.js рядом (init, legal, apply, won,
+  over, why, moveName); страница только читает поля состояния (layers, moths, marks, creases, left, off, events).
+  Слои — толщина вязки и клубки внизу клетки; метка — призрак моли, точки-таймер и пунктир недостающих клубков.
+  Адрес: ?level=3 — уровень, ?all=1 — все уровни, ?off=id1,id2 — выключить механики, ?selftest=1 — самопроверка.
+  Журнал плейтеста и хук window.GAME — того же формата, что в pipeline-game/kit/index.html.
 -->
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Прототип</title>
+<title>Штопка</title>
 <link rel="icon" href="data:,">
 <style>
-  :root { --bg: #f6f1e7; --ink: #2f2a25; --soft: #6f665c; --card: #fffaf0; --line: #d9cfbf; --cell: #efe6d4;
-          --wall: #7c8f6a; --go: #fff3c4; --ring: #c98a1b; --warn: #f6d2c2; --good: #d9ecd2; --accent: #3f6b57; }
+  :root { --bg: #f6f1e7; --ink: #2f2a25; --soft: #6f665c; --card: #fffaf0; --line: #d9cfbf;
+          --accent: #2f6b5e; --warn: #f4d3c5; --good: #d9ecd2; --ring: #c98a1b; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; }
-  main { max-width: 560px; margin: 0 auto; padding: 14px 16px 40px; }
-  h1 { font-size: 20px; margin: 0 0 8px; }
-  h2 { font-size: 19px; margin: 0 0 2px; }
+  html, body { overflow-x: hidden; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 460px; width: 100%; margin: 0 auto; padding: 10px 16px 40px; }
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  h1 { font-size: 19px; margin: 0; flex: 0 0 auto; }
+  h2 { font-size: 17px; margin: 0; }
   p { margin: 0; }
   button { font: inherit; color: inherit; cursor: pointer; }
-  #levels { display: flex; gap: 5px; margin-bottom: 10px; overflow-x: auto; padding-bottom: 2px; }
-  #levels button { flex: 0 0 36px; height: 36px; padding: 0; border-radius: 18px; border: 1px solid var(--line); background: var(--card); }
+  #levels { display: flex; gap: 4px; overflow-x: auto; flex: 1 1 auto; min-width: 0; padding: 2px; scrollbar-width: none; }
+  #levels button { flex: 0 0 30px; height: 30px; padding: 0; border-radius: 15px; border: 1px solid var(--line); background: var(--card); font-size: 14px; }
   #levels button.cur { border: 2px solid var(--accent); font-weight: 700; }
   #levels button.won { background: var(--good); }
   #levels button:disabled { opacity: .4; cursor: default; }
-  #card, #newrule, #rulesbox, #end { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
-  #hint { color: var(--soft); }
+  #card { margin-bottom: 8px; }
+  #hint { color: var(--soft); font-size: 15px; }
+  .box { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; margin-bottom: 8px; font-size: 14px; line-height: 1.35; }
   #newrule { border-color: var(--ring); }
-  #newrule b, #rulesbox b { display: block; }
-  #rulesbox p + p { margin-top: 8px; }
-  #hud { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
-  #hud span { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 4px 10px; }
-  #hud span.t-warn { background: var(--warn); }
-  #hud span.t-good { background: var(--good); }
-  #board { position: relative; width: 100%; margin: 0 auto; background: var(--cell); border-radius: 12px; overflow: hidden; user-select: none; -webkit-user-select: none; }
-  #board svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }   /* линии — поверх цветных клеток */
-  #board line { stroke: var(--soft); stroke-width: .07; stroke-linecap: round; }
-  #board line.t-warn { stroke: #c0563a; } #board line.t-good { stroke: var(--accent); } #board line.t-dim { stroke: var(--line); }
-  .it { position: absolute; display: flex; align-items: center; justify-content: center; margin: 0; padding: 0; border: 0;
-        background: none; font-size: 1em; line-height: 1; pointer-events: none; }
-  .it.tap { pointer-events: auto; cursor: pointer; }
-  .it .g { font-size: .62em; }
-  .it .lb { position: absolute; right: 8%; bottom: 6%; font-size: .26em; font-weight: 700; background: #fff; border-radius: 1em; padding: .1em .45em; border: 1px solid var(--line); }
-  .it.corner .g { position: absolute; left: 5%; top: 5%; font-size: .3em; }
-  .it.t-wall { background: var(--wall); }
-  .it.t-go { background: var(--go); box-shadow: inset 0 0 0 2px var(--ring); }
-  .it.t-warn { background: var(--warn); }
-  .it.t-good { background: var(--good); }
-  .it.t-dim { opacity: .45; }
-  .it.sel { box-shadow: inset 0 0 0 4px var(--accent); }
-  .it.tap:active { filter: brightness(.93); }
-  #events { min-height: 1.45em; margin: 8px 2px; color: var(--accent); }
-  #moves, #controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-  #moves button, #controls button, #end button, #host button { border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 9px 14px; }
-  #end { margin-top: 10px; }
+  .box b.t { display: block; font-size: 15px; margin-bottom: 4px; }
+  .rr { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
+  .rr .ic { flex: 0 0 auto; display: flex; gap: 2px; }
+  canvas.sw { width: 34px; height: 34px; display: block; }
+  canvas.sw.wide { width: 70px; } canvas.sw.w3 { width: 106px; }
+  .box .ok { margin-top: 6px; border: 0; background: var(--accent); color: #fff; border-radius: 9px; padding: 5px 14px; font-size: 14px; }
+  #rulesbox details { margin-top: 8px; color: var(--soft); }
+  #rulesbox details p { margin-top: 4px; }
+  #hud { display: flex; gap: 8px; margin-bottom: 8px; }
+  #hud .pill { flex: 1 1 auto; min-width: 0; white-space: nowrap; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+               background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 3px 8px; font-size: 13px; color: var(--soft); }
+  #hud .pill.warn { background: var(--warn); color: var(--ink); }
+  #hud canvas { display: block; }
+  #boardwrap { display: flex; justify-content: center; }
+  #board { display: block; touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  #say { min-height: 2.8em; margin: 6px 2px 0; color: var(--accent); font-size: 15px; }
+  #end { margin-top: 6px; padding: 10px 12px; }
   #end.win { background: var(--good); } #end.lose { background: var(--warn); }
   #end button { margin: 8px 8px 0 0; }
+  #end button, #controls button, #host button { border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 8px 13px; font-size: 15px; }
   #end button.main { background: var(--accent); color: #fff; border-color: var(--accent); }
+  #controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  #controls button:disabled { opacity: .45; }
   #host { margin-top: 28px; color: var(--soft); font-size: 15px; }
   #host > div { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   #host input { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; width: 13em; }
   #host textarea { width: 100%; height: 7em; font: 12px/1.3 ui-monospace, monospace; }
-  #question { margin-top: 18px; color: var(--soft); font-size: 14px; }
+  #question { margin-top: 18px; color: var(--soft); font-size: 13px; }
+  #selftest { white-space: pre-wrap; font: 12px/1.3 ui-monospace, monospace; background: #fff; border: 1px solid var(--line); padding: 6px; }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <main>
-  <h1 id="name"></h1>
-  <nav id="levels" aria-label="Уровни"></nav>
+  <header><h1 id="name"></h1><nav id="levels" aria-label="Уровни"></nav></header>
   <section id="card"><h2 id="title"></h2><p id="hint"></p></section>
-  <section id="newrule" hidden></section>
+  <section id="newrule" class="box" hidden></section>
   <div id="hud"></div>
-  <div id="board"></div>
-  <div id="moves"></div>
-  <p id="events" aria-live="polite"></p>
-  <section id="end" hidden></section>
+  <div id="boardwrap"><canvas id="board" aria-label="Шаль"></canvas></div>
+  <p id="say" aria-live="polite"></p>
+  <section id="end" class="box" hidden></section>
   <div id="controls">
     <button id="undo">Отменить ход</button>
-    <button id="restart">Начать заново</button>
+    <button id="restart">Заново</button>
     <button id="rules">Правила</button>
   </div>
-  <section id="rulesbox" hidden></section>
+  <section id="rulesbox" class="box" hidden></section>
+  <pre id="selftest" hidden></pre>
   <details id="host">
     <summary>Для ведущего теста</summary>
     <div><label>Тестер: <input id="tester" placeholder="номер: Т1, Т2…" autocomplete="off"></label></div>
@@ -101,96 +97,522 @@
   const R = window.RULES, LV = R.levels, OTHERS = R.MECHANICS.slice(1).map(m => m.id);
   const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const q = new URLSearchParams(location.search), FORCED = (q.get('off') || '').split(',').filter(Boolean);
+  const SELFTEST = q.has('selftest');
   const nameOf = m => String(R.moveName(m)), mech = id => R.MECHANICS.find(m => m.id === id);
-  const KEY = 'pipeline-game:' + R.NAME;
+  const KEY = 'pipeline-game:' + R.NAME, SEEN = 'darning:seen-rules';
   const store = { get() { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } },
-                  set(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* журнал останется в памяти страницы */ } } };
+                  set(v) { if (SELFTEST) return; try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* журнал останется в памяти страницы */ } } };
   const blank = () => ({ game: R.NAME, started: new Date().toISOString(), tester: '', off: FORCED, levels: {}, trace: [] });
   let J = store.get() || blank();
   let li = 0, S = null, hist = [], sel = null, stamp = Date.now(), openAll = q.has('all'), wipeArmed = false;
+  let seen = []; try { seen = JSON.parse(localStorage.getItem(SEEN)) || []; } catch (e) { seen = []; }
+  const creaseDir = {};                                   // клетка залома → 'v' | 'h' (направление складки для картинки)
 
-  // --- журнал плейтеста: по каждому уровню время до первой победы, ходы, отмены, рестарты, провалы, подсказки
+  // Подсказки уровней словами картинки (смысл — как в levels.js, без чисел).
+  const HINTS = {
+    first: 'Под меткой к сроку должно быть столько клубков, сколько в пунктире.',
+    plug: 'В конце сработают две метки, а место для моли одно. В плотной вязке моль гибнет.',
+    reach: 'Обе метки сработают сразу, а соседям почти нечего отдать.',
+    ferry: 'Вторая метка далеко и сработает позже. Какой лоскут не жалко?',
+    wait: 'Рядом с молью метке нужно клубком больше. Куда моль поползёт после хода?',
+    chain: 'Новая моль сядет рядом с другой меткой.',
+    give: 'Обе метки сработают после первого хода. Какую из них можно спасти?',
+    exam: 'Четыре метки и две моли. Какую метку не спасти?',
+  };
+  // Верные решения из games/darning/check.json (поле plan) — для ?selftest=1.
+  const PLANS = {
+    first: ['a1→b1', 'b1→c1', 'b1→a1'],
+    plug: ['a1→b1', 'a1→b1', 'a1→b1', 'b1→a1', 'b1→a1', 'b1→a1', 'b1→c1'],
+    reach: ['a1→c1', 'c1→b1', 'b1→a1'],
+    ferry: ['e1→c1', 'c1→d1', 'd1→e1', 'e1→f1', 'f1→e1'],
+    wait: ['b1→c1', 'a1→b1', 'a1→b1'],
+    chain: ['c1→b1', 'c1→d1', 'd1→e1', 'f1→e1'],
+    give: ['b1→d1', 'a1→a2', 'a1→a2'],
+    exam: ['c1→b1', 'd1→f1', 'b1→d1', 'd1→c1', 'f1→e1', 'd1→e1'],
+  };
+
+  // ------------------------------------------------ чтение состояния (те же законы, что в rules.js, только для картинки)
+  const DIRS = [[0, 1], [0, -1], [-1, 0], [1, 0]];
+  const W = X => X.level.grid[0].length, H = X => X.level.grid.length;
+  const cellName = (x, y) => 'abcdef'[x] + (y + 1);
+  const parse = c => ['abcdef'.indexOf(c[0]), +c.slice(1) - 1];
+  const inside = (X, x, y) => x >= 0 && y >= 0 && x < W(X) && y < H(X);
+  const Lof = (X, x, y) => X.layers[y * W(X) + x];
+  const mothAt = (X, x, y) => X.moths.find(o => o.x === x && o.y === y);
+  const near = (X, x, y) => DIRS.map(([dx, dy]) => [x + dx, y + dy]).filter(([a, b]) => inside(X, a, b));
+  const broodOn = X => !X.off.includes('brood');
+  const need = (X, k) => 2 + (broodOn(X) && near(X, k.x, k.y).some(([a, b]) => mothAt(X, a, b)) ? 1 : 0);
+  const moveNo = X => X.level.turns - X.left + 1;
+  const lonely = (X, o) => !near(X, o.x, o.y).some(([a, b]) => mothAt(X, a, b));
+  function step(X, o) {
+    let best = null;
+    for (const [x, y] of near(X, o.x, o.y)) { const v = Lof(X, x, y);
+      if (v < 3 && !mothAt(X, x, y) && (best === null || v < Lof(X, best[0], best[1]))) best = [x, y]; }
+    return best;
+  }
+  function spawns(X) {                                     // где после ближайшего хода заведётся моль, если клетку не тронуть
+    const out = [], no = moveNo(X);
+    for (let y = 0; y < H(X); y++) for (let x = 0; x < W(X); x++) { if (mothAt(X, x, y)) continue;
+      const k = X.marks.find(m => m.x === x && m.y === y && m.t === no);
+      if (Lof(X, x, y) === 0 || (k && Lof(X, x, y) < need(X, k))) out.push([x, y]); }
+    return out;
+  }
+  const leaving = (X, o) => broodOn(X) && o.rest >= 1 && !step(X, o) && lonely(X, o);
+
+  // ------------------------------------------------ рисование
+  const COL = { table: '#3a2c25', net: '#4c3c34', thread: '#dfece8', rim: '#a9c9c2', c2: '#93c4ba', s2: '#5f9b90', l2: '#b5d9d1',
+                c3: '#2f7d72', s3: '#1b554d', l3: '#4fa194', c4: '#226459', loop: '#fff4df', loopEdge: '#2a2420',
+                warn: '#d9502b', amber: '#e0952a', accent: '#2f6b5e', pour: '#ffe08a', pourEdge: '#c48a12', fold: '#d4cbf5', foldEdge: '#5b4bb0' };
+  const TAU = Math.PI * 2;
+  function rnd(seed) { let t = (seed * 2654435761 >>> 0) % 2147483647 || 1; return () => (t = t * 16807 % 2147483647) / 2147483647; }
+  function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+
+  function stitches(ctx, x0, y0, s, n, fill, edge, lw) {   // вязка лицевой гладью: ряды «ёлочек» из двух петель
+    const cw = s / n, rh = s / n;
+    for (let r = -1; r <= n; r++) for (let c = 0; c < n; c++) {
+      const cx = x0 + cw * (c + .5), cy = y0 + rh * (r + .5);
+      for (const side of [-1, 1]) { ctx.save(); ctx.translate(cx + side * cw * .2, cy); ctx.rotate(side * .5);
+        ctx.beginPath(); ctx.ellipse(0, 0, cw * .21, rh * .5, 0, 0, TAU); ctx.fillStyle = fill; ctx.fill();
+        ctx.lineWidth = lw; ctx.strokeStyle = edge; ctx.stroke(); ctx.restore(); }
+    }
+  }
+  // Клетка шали: 0 — дырка, 1 — сеточка, 2 — вязка, 3 и больше — плотная объёмная вязка.
+  function patch(ctx, x0, y0, s, L, seed) {
+    ctx.save(); rr(ctx, x0, y0, s, s, s * .08); ctx.clip();
+    if (L <= 0) {
+      ctx.fillStyle = COL.table; ctx.fillRect(x0, y0, s, s);
+      const r = rnd(seed + 11), cx = x0 + s / 2, cy = y0 + s / 2, N = 16, pts = [];
+      for (let i = 0; i < N; i++) { const a = i / N * TAU, d = s * (.3 + r() * .1); pts.push([cx + Math.cos(a) * d, cy + Math.sin(a) * d * .9]); }
+      ctx.beginPath(); ctx.rect(x0, y0, s, s); ctx.moveTo(pts[0][0], pts[0][1]); pts.forEach(p => ctx.lineTo(p[0], p[1])); ctx.closePath();
+      ctx.fillStyle = COL.rim; ctx.fill('evenodd');
+      ctx.strokeStyle = COL.s2; ctx.lineWidth = Math.max(1, s / 30);
+      ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); pts.forEach(p => ctx.lineTo(p[0], p[1])); ctx.closePath(); ctx.stroke();
+      ctx.strokeStyle = COL.thread; ctx.lineWidth = Math.max(1, s / 45);         // свисающие нитки
+      for (let i = 0; i < 5; i++) { const p = pts[(i * 3 + 1) % N], ang = Math.atan2(cy - p[1], cx - p[0]) + (r() - .5), len = s * (.08 + r() * .1);
+        ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.quadraticCurveTo(p[0] + Math.cos(ang + .6) * len * .6, p[1] + Math.sin(ang + .6) * len * .6, p[0] + Math.cos(ang) * len, p[1] + Math.sin(ang) * len); ctx.stroke(); }
+    } else if (L === 1) {
+      ctx.fillStyle = COL.net; ctx.fillRect(x0, y0, s, s);
+      const st = s / 4.5; ctx.strokeStyle = COL.thread; ctx.globalAlpha = .42; ctx.lineWidth = Math.max(1, s / 50);
+      ctx.beginPath();
+      for (let k = -s; k < 2 * s; k += st) { ctx.moveTo(x0 + k, y0); ctx.lineTo(x0 + k + s, y0 + s); ctx.moveTo(x0 + k, y0 + s); ctx.lineTo(x0 + k + s, y0); }
+      ctx.stroke(); ctx.globalAlpha = 1;
+    } else if (L === 2) {
+      ctx.fillStyle = COL.c2; ctx.fillRect(x0, y0, s, s);
+      stitches(ctx, x0, y0, s, 4, COL.l2, COL.s2, Math.max(1, s / 40));
+    } else {
+      const deep = Math.min(L - 3, 3);
+      ctx.fillStyle = deep ? COL.c4 : COL.c3; ctx.fillRect(x0, y0, s, s);
+      stitches(ctx, x0, y0, s, 3, COL.l3, COL.s3, Math.max(1.5, s / 18));
+      const g = ctx.createLinearGradient(x0, y0, x0 + s, y0 + s);            // объём: свет сверху-слева, тень снизу-справа
+      g.addColorStop(0, 'rgba(255,255,255,.22)'); g.addColorStop(.5, 'rgba(255,255,255,0)'); g.addColorStop(1, `rgba(0,0,0,${.25 + deep * .08})`);
+      ctx.fillStyle = g; ctx.fillRect(x0, y0, s, s);
+    }
+    ctx.restore();
+  }
+  // Клубки внизу клетки: сплошные — сколько слоёв шерсти есть; пунктирные — сколько не хватает метке.
+  function ball(ctx, cx, cy, r, missing, hot) {
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU);
+    if (missing) { ctx.fillStyle = hot ? 'rgba(217,80,43,.28)' : 'rgba(224,149,42,.22)'; ctx.fill();
+      ctx.setLineDash([r * .55, r * .4]); ctx.lineWidth = Math.max(1.2, r * .3); ctx.strokeStyle = hot ? '#ff7a52' : '#ffb347'; ctx.stroke(); ctx.restore(); return; }
+    ctx.fillStyle = COL.loop; ctx.fill(); ctx.lineWidth = Math.max(1, r * .28); ctx.strokeStyle = COL.loopEdge; ctx.stroke();
+    ctx.clip(); ctx.lineWidth = Math.max(.8, r * .16); ctx.strokeStyle = '#b07d4f';          // намотка нити
+    for (const [ox, oy, rr2, a0, a1] of [[-r * .9, -r * .2, r * 1.15, -1.0, .9], [r * .2, r * 1.1, r * 1.05, -2.6, -1.1], [r * .9, -r * .7, r * .9, 1.7, 3.3]]) {
+      ctx.beginPath(); ctx.arc(cx + ox, cy + oy, rr2, a0, a1); ctx.stroke(); }
+    ctx.restore();
+  }
+  function loops(ctx, x0, y0, s, L, needN, hot) {
+    const total = Math.max(L, needN); if (!total) return;
+    const d = Math.min(s * .2, s * .92 / total), y = y0 + s * .84, sx = x0 + s / 2 - total * d / 2 + d / 2;
+    for (let i = 0; i < total; i++) ball(ctx, sx + i * d, y, d * .42, i >= L, hot);
+  }
+  function moth(ctx, cx, cy, s, o = {}) {                  // моль: пёстрые крылья, мохнатое тельце, перистые усики
+    const u = s / 2; ctx.save(); ctx.translate(cx, cy);
+    if (o.alpha !== undefined) ctx.globalAlpha *= o.alpha;
+    if (o.scale !== undefined) ctx.scale(o.scale, o.scale);
+    const fore = sx => { ctx.beginPath(); ctx.moveTo(sx * u * .06, -u * .28); ctx.bezierCurveTo(sx * u * .45, -u * .8, sx * u * 1.02, -u * .62, sx * u * .98, -u * .16);
+      ctx.bezierCurveTo(sx * u * .92, u * .14, sx * u * .42, u * .14, sx * u * .06, u * .04); ctx.closePath(); };
+    const hind = sx => { ctx.beginPath(); ctx.moveTo(sx * u * .06, 0); ctx.bezierCurveTo(sx * u * .62, u * .02, sx * u * .78, u * .55, sx * u * .38, u * .64);
+      ctx.bezierCurveTo(sx * u * .18, u * .66, sx * u * .05, u * .42, sx * u * .05, u * .26); ctx.closePath(); };
+    const ant = sx => { ctx.beginPath(); ctx.moveTo(sx * u * .04, -u * .42); ctx.quadraticCurveTo(sx * u * .12, -u * .78, sx * u * .38, -u * .9); ctx.stroke(); };
+    if (o.ghost) {
+      ctx.strokeStyle = o.color; ctx.lineWidth = Math.max(1.3, u * .08); ctx.setLineDash([u * .14, u * .1]); ctx.lineJoin = 'round';
+      if (o.fill) { ctx.fillStyle = o.fill; for (const sx of [-1, 1]) { hind(sx); ctx.fill(); fore(sx); ctx.fill(); } }
+      for (const sx of [-1, 1]) { hind(sx); ctx.stroke(); fore(sx); ctx.stroke(); ant(sx); }
+      ctx.beginPath(); ctx.ellipse(0, 0, u * .1, u * .4, 0, 0, TAU); ctx.stroke();
+      ctx.restore(); return;
+    }
+    const flap = o.flap === undefined ? 1 : o.flap;
+    ctx.save(); ctx.scale(flap, 1);
+    ctx.strokeStyle = '#3b2f24'; ctx.lineWidth = Math.max(1, u * .06); ctx.lineJoin = 'round';
+    for (const sx of [-1, 1]) {
+      hind(sx); ctx.fillStyle = '#8b7a63'; ctx.fill(); ctx.stroke();
+      fore(sx); ctx.fillStyle = '#c2b296'; ctx.fill(); ctx.stroke();
+      ctx.save(); fore(sx); ctx.clip();                    // волнистая перевязь и пятнышко
+      ctx.strokeStyle = '#6b5a45'; ctx.lineWidth = u * .09; ctx.beginPath(); ctx.moveTo(sx * u * .2, -u * .5);
+      ctx.quadraticCurveTo(sx * u * .55, -u * .2, sx * u * .62, u * .1); ctx.stroke();
+      ctx.fillStyle = '#5a4936'; ctx.beginPath(); ctx.arc(sx * u * .72, -u * .36, u * .07, 0, TAU); ctx.fill(); ctx.restore();
+    }
+    ctx.restore();
+    ctx.fillStyle = '#4e3f30'; ctx.beginPath(); ctx.ellipse(0, u * .02, u * .11, u * .42, 0, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -u * .4, u * .1, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#3b2f24'; ctx.lineWidth = Math.max(1, u * .05);
+    for (const sx of [-1, 1]) { ant(sx); for (let i = 1; i <= 3; i++) { const t = i / 4, ax = sx * u * (.04 + .34 * t * t + .1 * t), ay = -u * (.42 + .48 * t);
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + sx * u * .08, ay + u * .04); ctx.stroke(); } }
+    ctx.restore();
+  }
+  function arrow(ctx, a, b, s, col, dash) {                // стрелка из центра клетки a в соседнюю b
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len;
+    const sx = a[0] + ux * s * .3, sy = a[1] + uy * s * .3, ex = b[0] - ux * s * .2, ey = b[1] - uy * s * .2, hs = s * .17;
+    ctx.save(); ctx.lineCap = 'round';
+    for (const [c, lw] of [['rgba(255,255,255,.85)', s * .13], [col, s * .07]]) {
+      ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.setLineDash(dash && c === col ? [s * .09, s * .08] : []);
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex - ux * hs * .6, ey - uy * hs * .6); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(ex + ux * (c === col ? 0 : s * .03), ey + uy * (c === col ? 0 : s * .03));
+      ctx.lineTo(ex - ux * hs - uy * hs * .7, ey - uy * hs + ux * hs * .7); ctx.lineTo(ex - ux * hs + uy * hs * .7, ey - uy * hs - ux * hs * .7); ctx.closePath();
+      if (c === col) { ctx.fillStyle = col; ctx.fill(); } else { ctx.lineJoin = 'round'; ctx.lineWidth = s * .06; ctx.stroke(); }
+    }
+    ctx.restore();
+  }
+  function crease(ctx, x0, y0, s, dir) {                   // складка: тёмная ложбина, светлый гребень, тень на половине
+    ctx.save(); rr(ctx, x0, y0, s, s, s * .08); ctx.clip();
+    const v = dir !== 'h';
+    const g = v ? ctx.createLinearGradient(x0 + s / 2, 0, x0 + s, 0) : ctx.createLinearGradient(0, y0 + s / 2, 0, y0 + s);
+    g.addColorStop(0, 'rgba(0,0,0,.35)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; if (v) ctx.fillRect(x0 + s / 2, y0, s / 2, s); else ctx.fillRect(x0, y0 + s / 2, s, s / 2);
+    const zig = (off, col, lw) => { ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath();
+      for (let i = 0; i <= 8; i++) { const t = i / 8, w = (i % 2 ? 1 : -1) * s * .035;
+        const px = v ? x0 + s / 2 + w + off : x0 + t * s, py = v ? y0 + t * s : y0 + s / 2 + w + off; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); } ctx.stroke(); };
+    zig(-s * .03, 'rgba(255,255,255,.55)', s * .035); zig(0, 'rgba(25,15,10,.85)', s * .05);
+    ctx.restore();
+  }
+  function timer(ctx, x0, y0, s, n, hot, pulse) {           // точки-таймер: сколько ходов до срабатывания метки
+    const r = Math.min(s * .05, s * .8 / (n * 2.6)), gap = r * 2.6, sx = x0 + s / 2 - (n - 1) * gap / 2, y = y0 + s * .12;
+    for (let i = 0; i < n; i++) { ctx.beginPath(); ctx.arc(sx + i * gap, y, r * (hot ? 1 + .25 * pulse : 1), 0, TAU);
+      ctx.fillStyle = hot ? COL.warn : COL.amber; ctx.fill(); ctx.lineWidth = Math.max(1, r * .5); ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.stroke(); }
+  }
+  function zz(ctx, x, y, s) {
+    ctx.save(); ctx.font = `700 ${Math.round(s * .2)}px -apple-system, Roboto, sans-serif`; ctx.textAlign = 'center';
+    ctx.lineWidth = s * .05; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.fillStyle = '#4a3b8c';
+    ctx.strokeText('z', x, y); ctx.fillText('z', x, y); ctx.font = `700 ${Math.round(s * .14)}px -apple-system, Roboto, sans-serif`;
+    ctx.strokeText('z', x + s * .1, y - s * .1); ctx.fillText('z', x + s * .1, y - s * .1); ctx.restore();
+  }
+  function badge(ctx, cx, cy, s, kind, dx, dy) {           // цель второго касания: стрелка — перелив, дуга — сгиб, разрыв — сгиб через складку
+    const r = s * .21; ctx.save(); ctx.translate(cx, cy);
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU);
+    ctx.fillStyle = kind === 'pour' ? COL.pour : kind === 'fold' ? COL.fold : '#f6c2b2'; ctx.fill();
+    ctx.lineWidth = s * .04; ctx.strokeStyle = kind === 'pour' ? COL.pourEdge : kind === 'fold' ? COL.foldEdge : COL.warn; ctx.stroke();
+    ctx.rotate(Math.atan2(dy, dx)); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const ink = kind === 'pour' ? '#5a3d00' : kind === 'fold' ? '#2f236f' : COL.warn; ctx.strokeStyle = ink; ctx.fillStyle = ink; ctx.lineWidth = s * .05;
+    if (kind === 'pour') { ctx.beginPath(); ctx.moveTo(-r * .55, 0); ctx.lineTo(r * .3, 0); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(r * .62, 0); ctx.lineTo(r * .18, -r * .38); ctx.lineTo(r * .18, r * .38); ctx.closePath(); ctx.fill(); }
+    else if (kind === 'fold') { ctx.beginPath(); ctx.arc(0, r * .25, r * .55, Math.PI, TAU * .97); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(r * .68, r * .32); ctx.lineTo(r * .3, r * .02); ctx.lineTo(r * .78, -r * .1); ctx.closePath(); ctx.fill(); }
+    else { ctx.rotate(-Math.atan2(dy, dx)); ctx.beginPath(); ctx.moveTo(-r * .1, -r * .65); ctx.lineTo(r * .2, -r * .2); ctx.lineTo(-r * .2, r * .1); ctx.lineTo(r * .15, r * .65); ctx.stroke(); }
+    ctx.restore();
+  }
+
+  // ------------------------------------------------ поле: геометрия и кадр
+  const board = $('board'), bctx = board.getContext('2d');
+  const G = { s: 60, g: 2, pad: 8, w: 1, h: 1, cw: 0, ch: 0 };
+  function layout() {
+    const w = W(S), h = H(S), avail = Math.min(document.querySelector('main').clientWidth - 32, 420);
+    G.w = w; G.h = h;
+    G.s = Math.max(30, Math.floor(Math.min((avail - 2 * G.pad - (w - 1) * G.g) / w, 96, (window.innerHeight * .34 - 2 * G.pad) / h)));
+    G.cw = 2 * G.pad + w * G.s + (w - 1) * G.g; G.ch = 2 * G.pad + h * G.s + (h - 1) * G.g;
+    const dpr = window.devicePixelRatio || 1;
+    board.width = Math.round(G.cw * dpr); board.height = Math.round(G.ch * dpr);
+    board.style.width = G.cw + 'px'; board.style.height = G.ch + 'px';
+    bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  const X0 = x => G.pad + x * (G.s + G.g), Y0 = y => G.pad + y * (G.s + G.g);
+  const CX = x => X0(x) + G.s / 2, CY = y => Y0(y) + G.s / 2;
+
+  function frame(ctx) {                                   // стол и бахрома шали
+    ctx.clearRect(0, 0, G.cw, G.ch);
+    rr(ctx, 0, 0, G.cw, G.ch, 12); ctx.fillStyle = COL.table; ctx.fill();
+    ctx.strokeStyle = COL.s2; ctx.lineWidth = 1.5; ctx.lineCap = 'round';
+    for (let y = 0; y < G.h; y++) for (let i = 1; i < 6; i++) { const py = Y0(y) + G.s * i / 6;
+      ctx.beginPath(); ctx.moveTo(G.pad, py); ctx.lineTo(G.pad * .25, py + 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(G.cw - G.pad, py); ctx.lineTo(G.cw - G.pad * .25, py + 2); ctx.stroke(); }
+  }
+  // Сцена: слои (и, при анимации, вторые слои с прозрачностью), заломы, метки, моли — для любого состояния X.
+  function scene(ctx, X, o = {}) {
+    const s = G.s, w = W(X), now = o.now || 0, pulse = .5 + .5 * Math.sin(now / 260);
+    const spawn = o.predict ? spawns(X) : [], isSpawn = (x, y) => spawn.some(p => p[0] === x && p[1] === y);
+    for (let y = 0; y < G.h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, L = (o.layers || X.layers)[i];
+      patch(ctx, X0(x), Y0(y), s, L, i + 1);
+      if (o.alt && o.alt[i] !== L && o.altA > 0) { ctx.save(); ctx.globalAlpha = o.altA; patch(ctx, X0(x), Y0(y), s, o.alt[i], i + 1); ctx.restore(); }
+    }
+    for (const c of X.creases.concat(o.extraCrease || [])) { const [x, y] = parse(c); crease(ctx, X0(x), Y0(y), s, creaseDir[c]); }
+    const showL = i => (o.alt && o.altA >= .5 ? o.alt : (o.layers || X.layers))[i];
+    for (let y = 0; y < G.h; y++) for (let x = 0; x < w; x++) {
+      const k = X.marks.find(m => m.x === x && m.y === y), L = showL(y * w + x), m = mothAt(X, x, y) && !o.noMoths;
+      const n = k ? need(X, k) : 0, due = k && k.t === moveNo(X), hot = o.predict && isSpawn(x, y);
+      loops(ctx, X0(x), Y0(y), s, L, k && !mothAt(X, x, y) ? n : 0, due && L < n);
+      if (k) timer(ctx, X0(x), Y0(y), s, Math.max(1, k.t - moveNo(X) + 1), due && L < n, pulse);
+      if (k && !m && !hot && !mothAt(X, x, y)) moth(ctx, CX(x), CY(y) - s * .05, s * .5, L >= n ? { ghost: true, color: 'rgba(255,255,255,.7)' } : { ghost: true, color: COL.amber, fill: 'rgba(224,149,42,.18)' });
+      if (hot) { ctx.save(); rr(ctx, X0(x) + 2, Y0(y) + 2, s - 4, s - 4, s * .08); ctx.lineWidth = s * .06; ctx.strokeStyle = `rgba(217,80,43,${.45 + .55 * pulse})`; ctx.stroke(); ctx.restore();
+        moth(ctx, CX(x), CY(y) - s * .05, s * .54, { ghost: true, color: COL.warn, fill: `rgba(217,80,43,${.12 + .18 * pulse})` }); }
+    }
+  }
+  function mothsOf(ctx, X, now) {
+    const s = G.s;
+    for (const o of X.moths) { moth(ctx, CX(o.x), CY(o.y) - s * .06, s * .64, { flap: .9 + .1 * Math.sin(now / 300 + o.x) });
+      if (leaving(X, o)) zz(ctx, X0(o.x) + s * .78, Y0(o.y) + s * .3, s); }
+  }
+  function paintStatic(now) {
+    const ctx = bctx, s = G.s, ended = R.over(S);
+    frame(ctx);
+    scene(ctx, S, { predict: !ended, now });
+    mothsOf(ctx, S, now);
+    if (!ended) {
+      ctx.save(); if (sel) ctx.globalAlpha = .35;
+      for (const o of S.moths) { const to = step(S, o); if (to) arrow(ctx, [CX(o.x), CY(o.y)], [CX(to[0]), CY(to[1])], s, COL.warn, false); }
+      for (const [x, y] of spawns(S)) { const to = step(S, { x, y }); if (to) arrow(ctx, [CX(x), CY(y)], [CX(to[0]), CY(to[1])], s, COL.warn, true); }
+      ctx.restore();
+    }
+    if (sel && !ended) {
+      const [sx, sy] = parse(sel);
+      ctx.save(); rr(ctx, X0(sx) - 2, Y0(sy) - 2, s + 4, s + 4, s * .1); ctx.lineWidth = Math.max(3, s * .08); ctx.strokeStyle = '#fff'; ctx.stroke();
+      rr(ctx, X0(sx) + 1, Y0(sy) + 1, s - 2, s - 2, s * .08); ctx.lineWidth = Math.max(2.5, s * .06); ctx.strokeStyle = COL.accent; ctx.stroke(); ctx.restore();
+      for (const m of R.legal(S)) { if (cellName(m.fx, m.fy) !== sel) continue;
+        const tear = m.fold && S.creases.includes(cellName((m.fx + m.tx) / 2, (m.fy + m.ty) / 2)), kind = !m.fold ? 'pour' : tear ? 'tear' : 'fold';
+        ctx.save(); rr(ctx, X0(m.tx), Y0(m.ty), s, s, s * .08);
+        ctx.fillStyle = kind === 'pour' ? 'rgba(255,224,138,.3)' : kind === 'fold' ? 'rgba(212,203,245,.35)' : 'rgba(246,194,178,.4)'; ctx.fill(); ctx.restore();
+        badge(ctx, CX(m.tx), CY(m.ty) + s * .02, s, kind, Math.sign(m.tx - m.fx), Math.sign(m.ty - m.fy)); }
+    }
+  }
+
+  // ------------------------------------------------ анимация хода (0,5 с): поле только показывает, состояние уже новое
+  let anim = null;
+  function startAnim(P, N, m) {
+    if (SELFTEST) return;
+    const w = W(P), M = P.layers.slice(), fi = m.fy * w + m.fx, ti = m.ty * w + m.tx, ev = N.events || [];
+    if (N.lost !== 'tear') { if (m.fold) { M[ti] += M[fi]; M[fi] = 0; } else { M[fi] -= 1; M[ti] += 1; } }
+    const kills = new Set(), flown = new Set(), borns = [], crawls = [];
+    for (const e of ev) { let r;
+      if ((r = e.match(/Моль в ([a-f]\d) погибла/))) kills.add(r[1]);
+      if ((r = e.match(/Моль в ([a-f]\d) отлежалась/))) flown.add(r[1]);
+      if ((r = e.match(/Моль завелась в голой клетке ([a-f]\d)/)) || (r = e.match(/Метка ([a-f]\d) сработала.*завелась моль/))) borns.push(r[1]);
+      if ((r = e.match(/(Новая моль|Моль) из ([a-f]\d) (?:сразу )?переползла в ([a-f]\d)/))) crawls.push({ isNew: r[1] === 'Новая моль', from: r[2], to: r[3] }); }
+    const sp = [];
+    for (const o of P.moths) { const c = cellName(o.x, o.y), cr = crawls.find(k => !k.isNew && !k.used && k.from === c);
+      if (kills.has(c)) sp.push({ k: 'die', a: [o.x, o.y] });
+      else if (cr) { cr.used = true; sp.push({ k: 'move', a: [o.x, o.y], b: parse(cr.to), fly: flown.has(cr.to) }); }
+      else if (flown.has(c)) sp.push({ k: 'fly', a: [o.x, o.y] });
+      else sp.push({ k: 'stay', a: [o.x, o.y] }); }
+    for (const c of borns) { const cr = crawls.find(k => k.isNew && !k.used && k.from === c);
+      if (cr) { cr.used = true; sp.push({ k: 'bornmove', a: parse(c), b: parse(cr.to) }); } else sp.push({ k: flown.has(c) ? 'bornfly' : 'born', a: parse(c) }); }
+    const world = N.lost !== 'tear' && (sp.some(x => x.k !== 'stay') || N.layers.some((v, i) => v !== M[i]));
+    anim = { t0: performance.now(), P, N, m, M, fi, ti, sp, TA: world ? 260 : 340, TB: world ? 300 : 0 };
+  }
+  const ease = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  function paintAnim(now) {
+    const A = anim, t = now - A.t0, ctx = bctx, s = G.s, w = W(A.P), m = A.m;
+    frame(ctx);
+    if (t < A.TA) {
+      const u = ease(t / A.TA), lay = A.P.layers.slice();
+      if (A.N.lost === 'tear') { ctx.save(); ctx.translate(Math.sin(t / 25) * 4 * (1 - u), 0); scene(ctx, A.P, { now }); mothsOf(ctx, A.P, now);
+        const mx = (m.fx + m.tx) / 2, my = (m.fy + m.ty) / 2; ctx.fillStyle = `rgba(217,80,43,${.5 * (1 - u)})`; rr(ctx, X0(mx), Y0(my), s, s, s * .08); ctx.fill(); ctx.restore(); return; }
+      lay[A.fi] = A.M[A.fi];
+      const mid = m.fold ? [cellName((m.fx + m.tx) / 2, (m.fy + m.ty) / 2)] : [];
+      scene(ctx, A.P, { layers: lay, now, extraCrease: m.fold && u > .5 ? mid : [] });
+      mothsOf(ctx, A.P, now);
+      const a = [CX(m.fx), CY(m.fy)], b = [CX(m.tx), CY(m.ty)], px = a[0] + (b[0] - a[0]) * u, py = a[1] + (b[1] - a[1]) * u;
+      if (m.fold) {                                         // лоскут перекидывается через среднюю клетку
+        const f = Math.cos(Math.PI * u), hor = m.fy === m.ty;
+        ctx.save(); ctx.translate(px, py - Math.sin(Math.PI * u) * s * .25); ctx.scale(hor ? Math.max(.04, Math.abs(f)) : 1, hor ? 1 : Math.max(.04, Math.abs(f)));
+        ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = s * .2; ctx.shadowOffsetY = s * .08;
+        patch(ctx, -s / 2, -s / 2, s, A.P.layers[A.fi], A.fi + 1); ctx.shadowColor = 'transparent';
+        if (f < 0) { ctx.fillStyle = 'rgba(0,0,0,.25)'; rr(ctx, -s / 2, -s / 2, s, s, s * .08); ctx.fill(); }
+        ctx.restore();
+      } else {                                              // клубок перелетает дугой в соседнюю клетку
+        const yy = py - Math.sin(Math.PI * u) * s * .35; ball(ctx, px, yy, s * .12, false, false);
+      }
+      return;
+    }
+    const u = ease(Math.min(1, (t - A.TA) / A.TB)), N = A.N;
+    scene(ctx, N, { layers: A.M, alt: N.layers, altA: u, now, noMoths: true });
+    for (const x of A.sp) {
+      const at = p => [CX(p[0]), CY(p[1]) - s * .06], ms = s * .64;
+      if (x.k === 'stay') moth(ctx, ...at(x.a), ms);
+      else if (x.k === 'die') { const [cx, cy] = at(x.a); moth(ctx, cx, cy, ms, { alpha: 1 - u, scale: 1 - .5 * u });
+        ctx.save(); ctx.fillStyle = `rgba(255,244,223,${.8 * (1 - u)})`; for (let i = 0; i < 7; i++) { const ang = i / 7 * TAU;
+          ctx.beginPath(); ctx.arc(cx + Math.cos(ang) * s * .35 * u, cy + Math.sin(ang) * s * .35 * u, s * .05, 0, TAU); ctx.fill(); } ctx.restore(); }
+      else if (x.k === 'move') { const a = at(x.a), b = at(x.b); moth(ctx, a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, ms, { alpha: x.fly ? 1 - u : 1 }); }
+      else if (x.k === 'fly' || x.k === 'bornfly') { const [cx, cy] = at(x.a); moth(ctx, cx + u * s * .2, cy - u * s * .6, ms, { alpha: 1 - u, flap: Math.cos(t / 40) }); }
+      else if (x.k === 'born') { const [cx, cy] = at(x.a); moth(ctx, cx, cy, ms, { alpha: u, scale: .3 + .7 * u, flap: Math.cos(t / 40) }); }
+      else if (x.k === 'bornmove') { const a = at(x.a), b = at(x.b), v = Math.max(0, u * 2 - 1);
+        moth(ctx, a[0] + (b[0] - a[0]) * v, a[1] + (b[1] - a[1]) * v, ms, { alpha: Math.min(1, u * 2), scale: .3 + .7 * Math.min(1, u * 2) }); }
+    }
+  }
+  function paint(now) {
+    if (anim && now - anim.t0 >= anim.TA + anim.TB) anim = null;
+    if (S) { if (anim) paintAnim(now); else paintStatic(now); }
+  }
+  function loop() { paint(performance.now()); requestAnimationFrame(loop); }
+
+  // ------------------------------------------------ иконки для карточек и HUD
+  function swatch(cv) {
+    const k = cv.dataset.k, wide = cv.classList.contains('wide'), cs = 34, cw = cv.classList.contains('w3') ? 106 : wide ? 70 : 34, dpr = window.devicePixelRatio || 1;
+    cv.width = cw * dpr; cv.height = cs * dpr; const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const s = cs;
+    if (/^L\d$/.test(k)) { const L = +k[1]; patch(c, 0, 0, s, L, 3); loops(c, 0, 0, s, L, 0); return; }
+    if (k === 'mark') { patch(c, 0, 0, s, 1, 3); timer(c, 0, 0, s, 2, false, 0); moth(c, s / 2, s / 2 - 2, s * .5, { ghost: true, color: COL.amber }); loops(c, 0, 0, s, 1, 2, false); return; }
+    if (k === 'mark3') { patch(c, 0, 0, s, 2, 3); patch(c, 36, 0, s, 1, 4); timer(c, 0, 0, s, 1, true, 0);
+      moth(c, s / 2, s / 2 - 2, s * .5, { ghost: true, color: COL.warn }); loops(c, 0, 0, s, 2, 3, true); moth(c, 36 + s / 2, s / 2 - 2, s * .62); return; }
+    if (k === 'moth') { patch(c, 0, 0, s, 2, 3); patch(c, 36, 0, s, 1, 4); loops(c, 0, 0, s, 2, 0); loops(c, 36, 0, s, 1, 0);
+      moth(c, s / 2, s / 2 - 2, s * .62); arrow(c, [s / 2, s / 2], [36 + s / 2, s / 2], s, COL.warn, false); return; }
+    if (k === 'pour') { patch(c, 0, 0, s, 2, 3); patch(c, 36, 0, s, 1, 4); c.lineWidth = 2.5; c.strokeStyle = COL.accent; rr(c, 1, 1, s - 2, s - 2, 3); c.stroke();
+      badge(c, 36 + s / 2, s / 2, s * 1.3, 'pour', 1, 0); return; }
+    if (k === 'fold') { patch(c, 0, 0, s, 0, 3); patch(c, 36, 0, s, 1, 4); crease(c, 36, 0, s, 'v'); patch(c, 72, 0, s, 3, 5); loops(c, 72, 0, s, 3, 0); return; }
+    if (k === 'zz') { patch(c, 0, 0, s, 3, 3); moth(c, s / 2, s / 2 - 1, s * .62); zz(c, s * .8, s * .32, s); return; }
+  }
+  function hudIcons(cv, kind, a, b) {                      // a — сколько есть, b — сколько всего
+    const dpr = window.devicePixelRatio || 1, n = Math.max(a, b), step = kind === 'turns' ? 13 : 26, h = kind === 'turns' ? 16 : 24, w = Math.max(1, n * step);
+    cv.width = w * dpr; cv.height = h * dpr; cv.style.width = w + 'px'; cv.style.height = h + 'px';
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (let i = 0; i < n; i++) {
+      const cx = i * step + step / 2, cy = h / 2;
+      if (kind === 'turns') { c.beginPath(); c.arc(cx, cy, 5, 0, TAU);
+        if (i < a) { c.fillStyle = a <= 1 ? COL.warn : COL.accent; c.fill(); } else { c.lineWidth = 1.5; c.strokeStyle = '#b8ad9c'; c.stroke(); } }
+      else if (i < a) moth(c, cx, cy + 1, 22, i >= b ? {} : {});
+      else moth(c, cx, cy + 1, 20, { ghost: true, color: '#9b9083' });
+      if (kind === 'moths' && i >= b) { c.strokeStyle = COL.warn; c.lineWidth = 2; c.beginPath(); c.moveTo(cx - 9, cy - 9); c.lineTo(cx + 9, cy + 9); c.stroke(); }
+    }
+  }
+
+  // ------------------------------------------------ журнал плейтеста (формат оболочки pipeline-game)
   const rec = () => (J.levels[LV[li].id] = J.levels[LV[li].id] || { opened: 0, won: false, ms_to_first_win: 0, moves_to_first_win: 0, moves: 0, undos: 0, restarts: 0, fails: 0, rules_opened: 0, best_moves: null });
   function note(kind, detail) {
     const now = Date.now(), r = rec();
-    if (!r.won) r.ms_to_first_win += now - stamp;                        // время уровня идёт, пока он открыт и ещё не пройден
+    if (!r.won) r.ms_to_first_win += now - stamp;
     stamp = now;
     if (J.trace.length < 3000) J.trace.push([Math.round((now - Date.parse(J.started)) / 1000), LV[li].id, kind].concat(detail === undefined ? [] : [detail]));
     store.set(J);
   }
 
-  // --- уровень: на нём включены ядро и механики из uses; ?off выключает ещё
+  // ------------------------------------------------ уровень и ходы
   const offOf = lv => OTHERS.filter(m => !lv.uses.includes(m) || FORCED.includes(m));
   const firstUse = i => LV[i].uses.filter(m => !LV.slice(0, i).some(l => l.uses.includes(m)));
   const unlocked = i => openAll || i === 0 || LV.slice(0, i).every(l => (J.levels[l.id] || {}).won);
+  let say = '';
   function open(i) {
     if (i < 0 || i >= LV.length) return false;
     if (S) note('leave');
-    li = i; S = R.init(LV[li], offOf(LV[li])); hist = []; sel = null; stamp = Date.now();
-    rec().opened += 1; note('open'); $('rulesbox').hidden = true; draw(); return true;
+    li = i; S = R.init(LV[li], offOf(LV[li])); hist = []; sel = null; anim = null; say = ''; stamp = Date.now();
+    rec().opened += 1; note('open'); $('rulesbox').hidden = true; layout(); draw(); return true;
   }
-  function act(move, direct) {                                           // direct — ход из view; иначе ход ищется по имени
+  function summary(ev) {                                   // короткий пересказ шага мира словами картинки
+    const out = [];
+    const add = s => { if (!out.includes(s)) out.push(s); };
+    for (const e of ev) {
+      if (/^Сгиб/.test(e)) add('Лоскут сложен: на его месте дырка, посередине складка.');
+      else if (/погибла/.test(e)) add('Моль погибла в плотной вязке.');
+      else if (/исчезла/.test(e)) add('Метка пропала: там уже сидит моль.');
+      else if (/голой клетке/.test(e)) add('В дырке завелась моль.');
+      else if (/было \d+ — завелась/.test(e)) add('Метке не хватило шерсти — завелась моль.');
+      else if (/моли нет/.test(e)) add('Метка не страшна: шерсти хватило.');
+      else if (/утянула/.test(e)) add('Моль переползла и утянула клубок.');
+      else if (/переползла/.test(e)) add('Моль переползла.');
+      else if (/улетела/.test(e)) add('Моль заскучала одна и улетела.');
+      else if (/^Отсчёт кончился/.test(e)) add('Шаль сбережена!');
+    }
+    return out.join(' ');
+  }
+  function act(move, direct) {                                           // direct — ход-объект; иначе ход ищется по имени
     if (R.over(S)) return false;
     const m = !direct && typeof move === 'string' ? R.legal(S).find(x => nameOf(x) === move) : move;
     if (m === undefined) return false;
+    const P = S;
     hist.push(S); S = R.apply(S, m); sel = null;
+    if (m.fold) creaseDir[cellName((m.fx + m.tx) / 2, (m.fy + m.ty) / 2)] = m.fy === m.ty ? 'v' : 'h';
+    startAnim(P, S, m); say = summary(S.events || []);
     const r = rec(); r.moves += 1; if (!r.won) r.moves_to_first_win += 1;
     note('move', nameOf(m));
     if (R.won(S)) { note('win', hist.length); r.won = true; r.best_moves = r.best_moves === null ? hist.length : Math.min(r.best_moves, hist.length); store.set(J); }
     else if (R.over(S)) { r.fails += 1; note('fail'); }
     draw(); return true;
   }
-  function undo() { if (!hist.length || R.won(S)) return false; S = hist.pop(); sel = null; rec().undos += 1; note('undo'); draw(); return true; }
-  function restart() { S = R.init(LV[li], offOf(LV[li])); hist = []; sel = null; rec().restarts += 1; note('restart'); draw(); return true; }
-  function tap(it) {
-    if (it.move !== undefined) return act(it.move, true);
-    if (it.select !== undefined) { sel = sel === it.select ? null : it.select; draw(); return true; }
+  function undo() { if (!hist.length || R.won(S)) return false; anim = null; S = hist.pop(); sel = null; say = ''; rec().undos += 1; note('undo'); draw(); return true; }
+  function restart() { anim = null; S = R.init(LV[li], offOf(LV[li])); hist = []; sel = null; say = ''; rec().restarts += 1; note('restart'); draw(); return true; }
+  // Касание клетки: первое — выбрать «что», второе — «куда»; повторное касание выбранной снимает выбор.
+  function tapCell(x, y) {
+    anim = null;                                                          // касание во время анимации просто досматривает её до конца
+    if (!S || R.over(S) || !inside(S, x, y)) return false;
+    const c = cellName(x, y), go = R.legal(S), from = go.some(m => cellName(m.fx, m.fy) === c);
+    if (sel === c) { sel = null; draw(); return true; }
+    if (sel) { const m = go.find(q => cellName(q.fx, q.fy) === sel && q.tx === x && q.ty === y); if (m) return act(m, true); }
+    if (from) { sel = c; draw(); return true; }
+    if (sel) { sel = null; draw(); return true; }
     return false;
   }
+  board.addEventListener('click', e => {
+    const r = board.getBoundingClientRect(), px = e.clientX - r.left - G.pad, py = e.clientY - r.top - G.pad;
+    tapCell(Math.floor(px / (G.s + G.g)), Math.floor(py / (G.s + G.g)));
+  });
 
-  // --- картинка
+  // ------------------------------------------------ карточки правил
+  const RULECARD = {
+    moth: ['Как играть', [
+      ['<canvas class="sw" data-k="L0"></canvas><canvas class="sw" data-k="L1"></canvas><canvas class="sw" data-k="L2"></canvas><canvas class="sw" data-k="L3"></canvas>', 'Дырка, тонко, плотнее, плотно. Клубки внизу — сколько там шерсти.'],
+      ['<canvas class="sw wide" data-k="pour"></canvas>', 'Коснитесь клетки, потом соседней — один клубок переедет туда.'],
+      ['<canvas class="sw" data-k="mark"></canvas>', 'Метка: сюда прилетит моль, когда погаснут точки. Клубков меньше, чем в пунктире, — моль заведётся. В дырке заводится сама.'],
+      ['<canvas class="sw wide" data-k="moth"></canvas>', 'Моль ползёт по стрелке в самое тонкое место и утягивает оттуда клубок. В плотной вязке гибнет.'],
+      ['', 'Продержитесь все ходы и не пустите молей больше, чем мест над шалью.']]],
+    fold: ['Новое: сгиб', [
+      ['<canvas class="sw w3" data-k="fold"></canvas>', 'Коснитесь клетки, потом клетки через одну (значок с дугой). Лоскут ляжет туда целиком, на его месте будет дырка, посередине — складка. Сгиб через складку рвёт шаль.']]],
+    brood: ['Новое: моль плодится', [
+      ['<canvas class="sw wide" data-k="mark3"></canvas>', 'Рядом с молью метке нужно клубком больше.'],
+      ['<canvas class="sw" data-k="zz"></canvas>', 'Моль, что два хода сидит одна и не ползёт, улетает. Zz — улетит после хода. Ход, когда она завелась, тоже считается.']]],
+  };
+  const cardHTML = (id, ref) => { const [t, rows] = RULECARD[id]; return `<b class="t">${esc(ref ? t.replace('Новое: ', '').replace(/^./, c => c.toUpperCase()) : t)}</b>` + rows.map(([ic, tx]) => `<div class="rr">${ic ? `<span class="ic">${ic}</span>` : ''}<span>${esc(tx)}</span></div>`).join(''); };
+  const paintSwatches = el => el.querySelectorAll('canvas.sw').forEach(swatch);
+
+  // ------------------------------------------------ DOM
   function draw() {
-    const lv = LV[li], v = R.view(S, sel), ended = R.over(S), won = R.won(S), board = $('board');
+    const lv = LV[li], ended = R.over(S), won = R.won(S);
     $('levels').innerHTML = LV.map((l, i) => `<button data-i="${i}" class="${i === li ? 'cur ' : ''}${(J.levels[l.id] || {}).won ? 'won' : ''}" ${unlocked(i) ? '' : 'disabled'} aria-label="Уровень ${i + 1}">${i + 1}</button>`).join('');
-    const cur = $('levels').children[li];                                // длинная полоса уровней: текущий — в середину
+    const cur = $('levels').children[li];
     $('levels').scrollLeft = cur.offsetLeft - $('levels').offsetLeft - ($('levels').clientWidth - cur.offsetWidth) / 2;
-    $('title').textContent = `${li + 1}. ${lv.title}`; $('hint').textContent = lv.hint;
-    const fresh = (li === 0 ? [R.MECHANICS[0].id] : []).concat(firstUse(li)).filter(m => !FORCED.includes(m));
-    $('newrule').hidden = !fresh.length;
-    $('newrule').innerHTML = fresh.map(m => `<b>${li === 0 && m === R.MECHANICS[0].id ? 'Правило' : 'Новое правило'}: ${esc(mech(m).name)}</b>${esc(mech(m).rule)}`).join('<br>');
-    $('hud').innerHTML = (v.hud || []).map(h => `<span class="${h.tone ? 't-' + esc(h.tone) : ''}">${esc(h.label)}: <b>${esc(h.value)}</b></span>`).join('');
-    board.style.aspectRatio = `${v.w} / ${v.h}`;
-    board.style.maxWidth = Math.round(window.innerHeight * 0.55 * v.w / v.h) + 'px';     // высокое поле не выше половины экрана
-    board.style.fontSize = (board.clientWidth / v.w) + 'px';
-    board.innerHTML = (v.lines || []).length ? `<svg viewBox="0 0 ${v.w} ${v.h}" preserveAspectRatio="none">` +
-      v.lines.map(l => `<line x1="${l.x1 + .5}" y1="${l.y1 + .5}" x2="${l.x2 + .5}" y2="${l.y2 + .5}" class="${l.tone ? 't-' + esc(l.tone) : ''}"${l.dash ? ' stroke-dasharray=".15 .15"' : ''}/>`).join('') + '</svg>' : '';
-    for (const it of v.items) {
-      const can = !ended && (it.move !== undefined || it.select !== undefined), el = document.createElement(can ? 'button' : 'div');
-      el.className = 'it' + (it.tone ? ' t-' + it.tone : '') + (can ? ' tap' : '') + (it.corner ? ' corner' : '') + (it.select !== undefined && it.select === sel ? ' sel' : '');
-      el.style.cssText = `left:${it.x / v.w * 100}%;top:${it.y / v.h * 100}%;width:${(it.w || 1) / v.w * 100}%;height:${(it.h || 1) / v.h * 100}%`;
-      el.innerHTML = `<span class="g">${esc(it.glyph === undefined ? '' : it.glyph)}</span>` + (it.label === undefined ? '' : `<span class="lb">${esc(it.label)}</span>`);
-      if (can) { el.setAttribute('aria-label', it.move !== undefined ? nameOf(it.move) : 'выбрать'); el.addEventListener('click', () => tap(it));
-        if (it.move !== undefined) el.dataset.move = nameOf(it.move); else el.dataset.select = String(it.select); }
-      board.appendChild(el);
-    }
-    $('moves').innerHTML = '';                                           // ходы вне поля (например, «ждать»)
-    for (const b of (ended ? [] : v.buttons || [])) { const el = document.createElement('button'); el.textContent = b.label; el.dataset.move = nameOf(b.move); el.addEventListener('click', () => act(b.move, true)); $('moves').appendChild(el); }
-    $('events').textContent = (S.events || []).join(' ');
-    const end = $('end'); end.hidden = !ended; end.className = won ? 'win' : 'lose';
-    if (won) end.innerHTML = `<b>Уровень пройден за ${hist.length} ${hist.length % 10 === 1 && hist.length % 100 !== 11 ? 'ход' : 'ходов'}.</b><br>` +
-      (li + 1 < LV.length ? '<button class="main" data-do="next">Дальше</button>' : 'Это был последний уровень. Спасибо, что сыграли!<br>') + '<button data-do="restart">Сыграть уровень ещё раз</button>';
-    else if (ended) end.innerHTML = `<b>${esc(R.why(S))}</b><br><button class="main" data-do="undo">Отменить ход</button><button data-do="restart">Начать заново</button>`;
+    $('title').textContent = `${li + 1}. ${lv.title}`; $('hint').textContent = HINTS[lv.id] || lv.hint;
+    const fresh = (li === 0 ? [R.MECHANICS[0].id] : []).concat(firstUse(li)).filter(m => !FORCED.includes(m) && RULECARD[m] && !seen.includes(m));
+    const nr = $('newrule'); nr.hidden = !fresh.length || SELFTEST;
+    if (fresh.length && nr.dataset.ids !== fresh.join()) { nr.dataset.ids = fresh.join();
+      nr.innerHTML = fresh.map(cardHTML).join('<br>') + '<button class="ok" data-seen="' + fresh.join(',') + '">Понятно</button>'; paintSwatches(nr); }
+    const n = S.moths.length, lim = S.level.limit;
+    $('hud').innerHTML = `<span class="pill${S.left <= 1 && !ended ? ' warn' : ''}" aria-label="Осталось ходов: ${S.left}">Ходы <canvas id="hT"></canvas></span>` +
+      `<span class="pill${n >= lim ? ' warn' : ''}" aria-label="Моли: ${n} из ${lim}">Места для моли <canvas id="hM"></canvas></span>`;
+    hudIcons($('hT'), 'turns', S.left, S.level.turns); hudIcons($('hM'), 'moths', n, lim);
+    let line = say;
+    if (sel && !ended) { const go = R.legal(S).filter(m => cellName(m.fx, m.fy) === sel);
+      line = 'Стрелка — переложить клубок.' + (go.some(m => m.fold) ? ' Дуга — сложить лоскут целиком, здесь будет дырка.' : '') + ' Ещё касание — отмена.'; }
+    else if (!line && !ended && !hist.length) line = 'Коснитесь клетки, из которой взять шерсть.';
+    $('say').textContent = line;
+    const end = $('end'); end.hidden = !ended; end.className = 'box ' + (won ? 'win' : 'lose');
+    if (won) end.innerHTML = `<b>Шаль сбережена! Уровень пройден за ${hist.length} ${hist.length % 10 === 1 && hist.length % 100 !== 11 ? 'ход' : hist.length % 10 >= 2 && hist.length % 10 <= 4 && (hist.length % 100 < 12 || hist.length % 100 > 14) ? 'хода' : 'ходов'}.</b><br>` +
+      (li + 1 < LV.length ? '<button class="main" data-do="next">Дальше</button>' : 'Это был последний уровень. Спасибо, что сыграли!<br>') + '<button data-do="restart">Сыграть ещё раз</button>';
+    else if (ended) end.innerHTML = `<b>${esc(R.why(S))}</b><br><button class="main" data-do="undo">Отменить ход</button><button data-do="restart">Заново</button>`;
     $('undo').disabled = !hist.length || won;
+    paint(performance.now());                              // поле перерисовывается сразу, не дожидаясь кадра
   }
 
-  // --- кнопки и клавиши
+  // ------------------------------------------------ кнопки и клавиши
   $('levels').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !b.disabled) open(+b.dataset.i); });
+  $('newrule').addEventListener('click', e => { const b = e.target.closest('button[data-seen]'); if (!b) return;
+    seen = seen.concat(b.dataset.seen.split(',')); try { localStorage.setItem(SEEN, JSON.stringify(seen)); } catch (err) { /* без памяти карточка вернётся */ }
+    $('newrule').hidden = true; });
   $('end').addEventListener('click', e => { const d = (e.target.closest('button') || {}).dataset; if (!d) return;
     if (d.do === 'next') open(li + 1); if (d.do === 'undo') undo(); if (d.do === 'restart') restart(); });
   $('undo').addEventListener('click', undo); $('restart').addEventListener('click', restart);
   $('rules').addEventListener('click', () => { const box = $('rulesbox'); box.hidden = !box.hidden;
     if (!box.hidden) { rec().rules_opened += 1; note('rules');
-      box.innerHTML = [R.MECHANICS[0].id].concat(LV[li].uses).filter(m => !FORCED.includes(m)).map(m => `<p><b>${esc(mech(m).name)}</b>${esc(mech(m).rule)}</p>`).join(''); } });
+      const ids = [R.MECHANICS[0].id].concat(LV[li].uses).filter(m => !FORCED.includes(m));
+      box.innerHTML = ids.map(m => cardHTML(m, true)).join('<br>') + '<details><summary>Точная запись правил</summary><p>Слой шерсти — один клубок внизу клетки; число метки — клубки в пунктире.</p>' +
+        ids.map(m => `<p><b>${esc(mech(m).name)}.</b> ${esc(mech(m).rule)}</p>`).join('') + '</details>';
+      paintSwatches(box); box.scrollIntoView({ block: 'nearest' }); } });
   $('tester').value = J.tester; $('tester').addEventListener('input', e => { J.tester = e.target.value; store.set(J); });
   $('copy').addEventListener('click', () => { note('copy'); const text = JSON.stringify(J), dump = $('dump'); dump.value = text; dump.hidden = false; dump.select();
     const done = ok => { $('hostmsg').textContent = ok ? 'Журнал скопирован.' : 'Скопируйте журнал из поля ниже.'; };
@@ -198,24 +620,62 @@
   $('unlock').addEventListener('click', () => { openAll = true; draw(); });
   $('wipe').addEventListener('click', () => { if (!wipeArmed) { wipeArmed = true; $('hostmsg').textContent = 'Нажмите ещё раз — журнал и пройденные уровни сотрутся.'; return; }
     wipeArmed = false; J = blank(); store.set(J); $('tester').value = ''; $('dump').hidden = true; $('hostmsg').textContent = 'Журнал стёрт.'; S = null; open(0); });
-  const KEYS = { ArrowUp: 'вверх', ArrowDown: 'вниз', ArrowLeft: 'влево', ArrowRight: 'вправо' };
   document.addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey) return;
-    if (KEYS[e.key] && act(KEYS[e.key])) e.preventDefault(); else if (e.key === 'z' || e.key === 'я') undo(); else if (e.key === 'r' || e.key === 'к') restart(); });
-  window.addEventListener('resize', draw);
+    if (e.key === 'z' || e.key === 'я') undo(); else if (e.key === 'r' || e.key === 'к') restart(); else if (e.key === 'Escape' && sel) { sel = null; draw(); } });
+  window.addEventListener('resize', () => { if (S) { layout(); draw(); } });
 
-  // --- хук для проверки в браузере (этап 4): боты играют через ту же страницу, что и человек
+  // ------------------------------------------------ хук для проверки в браузере: боты играют через ту же страницу
   window.GAME = {
     rules: R, level: () => li, state: () => S, view: () => R.view(S, sel), names: () => R.legal(S).map(nameOf), journal: () => J,
     open, act, undo, restart,
-    tap(x, y) { const v = R.view(S, sel), it = v.items.filter(i => i.x === x && i.y === y && (i.move !== undefined || i.select !== undefined)).pop(); return it ? tap(it) : false; },
+    tap(x, y) { return tapCell(x, y); },
     play(i, names) { openAll = true; open(i); for (const n of names) if (!act(n)) break; return { won: R.won(S), over: R.over(S), moves: hist.length }; },
   };
 
-  document.title = `${R.NAME} — ${R.QUESTION}`;
+  // ------------------------------------------------ самопроверка: план каждого уровня — касаниями, и сверка картинки с R.view
+  const CHK = { marks: 0, arrows: 0, zz: 0 };
+  function consistent() {                                  // числа меток и стрелки моли на странице совпадают с картинкой rules.js
+    const v = R.view(S, null), bad = [];
+    CHK.marks += S.marks.length; CHK.zz += S.moths.filter(o => leaving(S, o)).length;
+    for (const k of S.marks) { const it = v.items.find(i => i.corner && i.x === k.x && i.y === k.y && /^🎯/.test(i.glyph));
+      if (!it || +it.glyph.replace('🎯', '') !== need(S, k)) bad.push('метка ' + cellName(k.x, k.y)); }
+    const warn = v.lines.filter(l => l.tone === 'warn'), theirs = [];
+    for (let i = 0; i < warn.length; i += 3) { const l = warn[i], dx = Math.sign(Math.round((l.x2 - l.x1) * 100)), dy = Math.sign(Math.round((l.y2 - l.y1) * 100));
+      const fx = Math.round(l.x1 - dx * .15), fy = Math.round(l.y1 - dy * .15); theirs.push(`${cellName(fx, fy)}>${cellName(fx + dx, fy + dy)}${l.dash ? '~' : ''}`); }
+    const mine = []; CHK.arrows += theirs.length;
+    for (const o of S.moths) { const to = step(S, o); if (to) mine.push(`${cellName(o.x, o.y)}>${cellName(to[0], to[1])}`); }
+    for (const [x, y] of spawns(S)) { const to = step(S, { x, y }); if (to) mine.push(`${cellName(x, y)}>${cellName(to[0], to[1])}~`); }
+    if (theirs.slice().sort().join() !== mine.slice().sort().join()) bad.push(`стрелки ${mine.join(' ')} ≠ ${theirs.join(' ')}`);
+    for (const o of S.moths) { const z = v.items.some(i => i.glyph === '💤' && i.x === o.x && i.y === o.y + 0.62); if (z !== leaving(S, o)) bad.push('Zz ' + cellName(o.x, o.y)); }
+    return bad;
+  }
+  function selftest() {
+    openAll = true; const lines = []; let ok = 0;
+    for (let i = 0; i < LV.length; i++) {
+      const id = LV[i].id, plan = PLANS[id] || [], errs = []; open(i);
+      if (i === 0) { tapCell(...parse(plan[0].split('→')[0])); tapCell(...parse(plan[0].split('→')[0])); if (sel !== null) errs.push('повторное касание не сняло выбор'); }
+      for (const name of plan) {
+        errs.push(...consistent().map(b => `перед ${name}: ${b}`));
+        const [a, b] = name.split('→').map(parse);
+        if (!tapCell(a[0], a[1]) || sel !== cellName(a[0], a[1])) { errs.push(`не выбралась ${name}`); break; }
+        const before = hist.length; if (!tapCell(b[0], b[1]) || hist.length !== before + 1) { errs.push(`не сходилось ${name}`); break; }
+      }
+      const pass = R.won(S) && !errs.length; if (pass) ok++;
+      lines.push(`${pass ? 'ok  ' : 'FAIL'} ${i + 1}. ${id} — ${R.won(S) ? 'победа' : 'нет победы'} за ${hist.length}/${plan.length}${errs.length ? ' · ' + errs.join('; ') : ''}`);
+    }
+    const el = $('selftest'); el.hidden = false; el.textContent = `SELFTEST ${ok}/${LV.length}\n` + lines.join('\n') + `\nсверено с R.view: меток ${CHK.marks}, стрелок моли ${CHK.arrows}, знаков Zz ${CHK.zz}`;
+    document.title = `SELFTEST ${ok}/${LV.length}`;
+  }
+
   $('name').textContent = R.NAME;
   $('question').textContent = 'Вопрос прототипа: ' + R.QUESTION + (FORCED.length ? ' · Выключено: ' + FORCED.map(m => (mech(m) || { name: m }).name).join(', ') : '');
-  const want = +q.get('level') - 1;
-  open(want >= 0 && want < LV.length && unlocked(want) ? want : Math.max(0, LV.findIndex((l, i) => unlocked(i) && !(J.levels[l.id] || {}).won)));
+  if (SELFTEST) { selftest(); }
+  else {
+    document.title = `${R.NAME} — ${R.QUESTION}`;
+    const want = +q.get('level') - 1;
+    open(want >= 0 && want < LV.length && unlocked(want) ? want : Math.max(0, LV.findIndex((l, i) => unlocked(i) && !(J.levels[l.id] || {}).won)));
+  }
+  requestAnimationFrame(loop);
 })();
 </script>
 </body>

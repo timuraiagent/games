@@ -1,221 +1,642 @@
 <!doctype html>
 <html lang="ru">
 <!--
-  ОБОЛОЧКА ПРОТОТИПА (pipeline-game, этап 4). Об игре страница ничего не знает: всё берёт из rules.js и levels.js,
-  которые лежат рядом. Править этот файл под игру не нужно; если игре не хватает оболочки — это повод упростить
-  игру, а не дописывать страницу. Что умеет: рисует view(), ловит касания, показывает правило при первом
-  появлении механики, отмена хода и «заново», журнал плейтеста, хук window.GAME для проверки в браузере.
-  Адрес: ?level=3 — открыть уровень, ?all=1 — открыть все уровни, ?off=id1,id2 — выключить механики на всех уровнях.
+  «Живая изгородь» — играбельный прототип для телефона. Правила и уровни — rules.js и levels.js рядом (проверены
+  ботами); страница их только вызывает: R.init, R.legal, R.apply, R.won, R.over, R.why. Картинка читает поля
+  состояния (hedge, tips, frost, beds, t, lost) и прогноз «если ждать» = R.apply(S, 'ждать') на копии.
+  Адрес: ?level=N — уровень, ?all=1 — все уровни открыты, ?off=id — выключить механику, ?card=0 — без карточки
+  правила, ?moves=срез B1,ждать — сыграть ходы при открытии, ?selftest=1 — проиграть планы всех уровней.
+  Журнал плейтеста и хук window.GAME — в том же формате, что у оболочки pipeline-game/kit/index.html.
 -->
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Прототип</title>
+<meta name="theme-color" content="#efe6d6">
+<title>Живая изгородь</title>
 <link rel="icon" href="data:,">
 <style>
-  :root { --bg: #f6f1e7; --ink: #2f2a25; --soft: #6f665c; --card: #fffaf0; --line: #d9cfbf; --cell: #efe6d4;
-          --wall: #7c8f6a; --go: #fff3c4; --ring: #c98a1b; --warn: #f6d2c2; --good: #d9ecd2; --accent: #3f6b57; }
+  :root { --bg: #efe6d6; --ink: #33291f; --soft: #7b6c5c; --card: #fffaf1; --line: #dccdb6; --accent: #3d6a4b;
+          --danger: #cf3f2e; --amber: #dd8f16; --ice: #7ea6cf; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; }
-  main { max-width: 560px; margin: 0 auto; padding: 14px 16px 40px; }
-  h1 { font-size: 20px; margin: 0 0 8px; }
-  h2 { font-size: 19px; margin: 0 0 2px; }
-  p { margin: 0; }
-  button { font: inherit; color: inherit; cursor: pointer; }
-  #levels { display: flex; gap: 5px; margin-bottom: 10px; overflow-x: auto; padding-bottom: 2px; }
-  #levels button { flex: 0 0 36px; height: 36px; padding: 0; border-radius: 18px; border: 1px solid var(--line); background: var(--card); }
-  #levels button.cur { border: 2px solid var(--accent); font-weight: 700; }
-  #levels button.won { background: var(--good); }
-  #levels button:disabled { opacity: .4; cursor: default; }
-  #card, #newrule, #rulesbox, #end { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
-  #hint { color: var(--soft); }
-  #newrule { border-color: var(--ring); }
-  #newrule b, #rulesbox b { display: block; }
-  #rulesbox p + p { margin-top: 8px; }
-  #hud { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
-  #hud span { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 4px 10px; }
-  #hud span.t-warn { background: var(--warn); }
-  #hud span.t-good { background: var(--good); }
-  #board { position: relative; width: 100%; margin: 0 auto; background: var(--cell); border-radius: 12px; overflow: hidden; user-select: none; -webkit-user-select: none; }
-  #board svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }   /* линии — поверх цветных клеток */
-  #board line { stroke: var(--soft); stroke-width: .07; stroke-linecap: round; }
-  #board line.t-warn { stroke: #c0563a; } #board line.t-good { stroke: var(--accent); } #board line.t-dim { stroke: var(--line); }
-  .it { position: absolute; display: flex; align-items: center; justify-content: center; margin: 0; padding: 0; border: 0;
-        background: none; font-size: 1em; line-height: 1; pointer-events: none; }
-  .it.tap { pointer-events: auto; cursor: pointer; }
-  .it .g { font-size: .62em; }
-  .it .lb { position: absolute; right: 8%; bottom: 6%; font-size: .26em; font-weight: 700; background: #fff; border-radius: 1em; padding: .1em .45em; border: 1px solid var(--line); }
-  .it.corner .g { position: absolute; left: 5%; top: 5%; font-size: .3em; }
-  .it.t-wall { background: var(--wall); }
-  .it.t-go { background: var(--go); box-shadow: inset 0 0 0 2px var(--ring); }
-  .it.t-warn { background: var(--warn); }
-  .it.t-good { background: var(--good); }
-  .it.t-dim { opacity: .45; }
-  .it.sel { box-shadow: inset 0 0 0 4px var(--accent); }
-  .it.tap:active { filter: brightness(.93); }
-  #events { min-height: 1.45em; margin: 8px 2px; color: var(--accent); }
-  #moves, #controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-  #moves button, #controls button, #end button, #host button { border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 9px 14px; }
-  #end { margin-top: 10px; }
-  #end.win { background: var(--good); } #end.lose { background: var(--warn); }
-  #end button { margin: 8px 8px 0 0; }
-  #end button.main { background: var(--accent); color: #fff; border-color: var(--accent); }
-  #host { margin-top: 28px; color: var(--soft); font-size: 15px; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); -webkit-text-size-adjust: 100%; }
+  body { font: 16px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; overflow-x: hidden; }
+  button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  #app { max-width: 480px; margin: 0 auto; padding: 8px 12px 10px; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+  #head .top { display: flex; align-items: center; gap: 8px; }
+  #levels { display: flex; gap: 4px; flex: 1; min-width: 0; align-items: center; }
+  #levels button { flex: 0 1 28px; min-width: 0; aspect-ratio: 1; height: auto; max-height: 28px; padding: 0; border-radius: 50%; border: 1.5px solid var(--line); background: var(--card); font-size: 13px; color: var(--soft); }
+  #levels button.won { background: #dcebd3; border-color: #a9c79b; color: var(--accent); }
+  #levels button.cur { border: 2px solid var(--accent); color: var(--ink); font-weight: 700; }
+  #levels button:disabled { opacity: .35; cursor: default; }
+  #rulesBtn { flex: 0 0 auto; height: 30px; padding: 0 12px; border-radius: 15px; border: 1.5px solid var(--line); background: var(--card); font-size: 14px; }
+  #title { font-size: 20px; margin: 8px 0 2px; font-weight: 700; letter-spacing: .1px; }
+  #hint { margin: 0; color: var(--soft); font-size: 14.5px; line-height: 1.35; }
+  #sky { display: flex; align-items: center; gap: 4px; margin: 6px 0 2px; min-height: 30px; }
+  #sky svg { display: block; }
+  #stage { flex: 1; display: flex; align-items: flex-start; justify-content: center; min-height: 0; padding: 6px 0 4px; }
+  #board { display: block; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+  #board * { pointer-events: none; }   /* касание всегда ловит сам svg: перерисовка поля между нажатием и отпусканием не съедает клик */
+  #foot { padding-top: 6px; }
+  #controls { display: grid; grid-template-columns: 1fr 1.5fr 1fr; gap: 8px; }
+  #controls button { height: 54px; padding: 0 6px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--card); font-size: 15px; white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 6px; }
+  #controls button:disabled { opacity: .4; cursor: default; }
+  #controls #waitBtn { background: var(--accent); border-color: var(--accent); color: #fff; font-size: 18px; font-weight: 600; }
+  #controls button:active:not(:disabled) { transform: translateY(1px); filter: brightness(.95); }
+  #end { border-radius: 16px; padding: 12px 14px; animation: rise .35s ease-out .15s both; }
+  #end.win { background: #dcebd3; } #end.lose { background: #f6dcd2; }
+  #end .why { font-weight: 700; font-size: 17px; display: flex; gap: 10px; align-items: center; }
+  #end .sub { color: var(--soft); font-size: 14px; margin-top: 2px; }
+  #end .row { display: flex; gap: 8px; margin-top: 10px; }
+  #end button { flex: 1; height: 48px; border-radius: 12px; border: 1.5px solid rgba(0,0,0,.12); background: var(--card); font-size: 15px; }
+  #end button.main { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  .veil { position: fixed; inset: 0; background: rgba(45, 33, 22, .45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 10; animation: fade .2s ease-out both; }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  .sheet { background: var(--card); border-radius: 18px; padding: 16px 16px 14px; width: 100%; max-width: 420px; max-height: 86vh; overflow-y: auto; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+  .sheet h3 { margin: 0 0 8px; font-size: 18px; }
+  .sheet .kick { color: var(--amber); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; margin-bottom: 2px; }
+  .sheet ul { list-style: none; margin: 0; padding: 0; }
+  .sheet li { display: flex; gap: 10px; align-items: center; margin: 8px 0; font-size: 15px; line-height: 1.35; }
+  .sheet li svg { flex: 0 0 44px; }
+  .sheet p { margin: 0 0 10px; font-size: 15px; }
+  .sheet p b { display: block; }
+  .sheet .ok { width: 100%; height: 48px; margin-top: 8px; border: 0; border-radius: 12px; background: var(--accent); color: #fff; font-size: 16px; font-weight: 600; }
+  .sheet h4 { margin: 14px 0 4px; font-size: 15px; color: var(--soft); }
+  #host { margin: 26px auto 30px; max-width: 480px; padding: 0 12px; color: var(--soft); font-size: 14px; }
   #host > div { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  #host input { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; width: 13em; }
+  #host input { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; width: 13em; max-width: 100%; }
+  #host button { border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 8px 12px; }
   #host textarea { width: 100%; height: 7em; font: 12px/1.3 ui-monospace, monospace; }
-  #question { margin-top: 18px; color: var(--soft); font-size: 14px; }
+  #selftest { font: 13px/1.3 ui-monospace, monospace; background: #fff; border: 2px solid var(--accent); border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; white-space: pre-wrap; }
   [hidden] { display: none !important; }
+  /* живые сигналы на поле */
+  .pulse { animation: pulse 1.1s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+  .bob { animation: bob 1.1s ease-in-out infinite; }
+  @keyframes bob { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(7px, 9px); } }
+  .ripple { animation: ripple 1.1s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+  @keyframes ripple { 0% { transform: scale(.4); opacity: .9; } 100% { transform: scale(1.5); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .pulse, .bob, .ripple { animation: none; } }
 </style>
 </head>
 <body>
-<main>
-  <h1 id="name"></h1>
-  <nav id="levels" aria-label="Уровни"></nav>
-  <section id="card"><h2 id="title"></h2><p id="hint"></p></section>
-  <section id="newrule" hidden></section>
-  <div id="hud"></div>
-  <div id="board"></div>
-  <div id="moves"></div>
-  <p id="events" aria-live="polite"></p>
-  <section id="end" hidden></section>
-  <div id="controls">
-    <button id="undo">Отменить ход</button>
-    <button id="restart">Начать заново</button>
-    <button id="rules">Правила</button>
-  </div>
-  <section id="rulesbox" hidden></section>
-  <details id="host">
-    <summary>Для ведущего теста</summary>
-    <div><label>Тестер: <input id="tester" placeholder="номер: Т1, Т2…" autocomplete="off"></label></div>
-    <div><button id="copy">Скопировать журнал</button><button id="unlock">Открыть все уровни</button><button id="wipe">Стереть журнал</button><span id="hostmsg"></span></div>
-    <textarea id="dump" hidden readonly></textarea>
-  </details>
+<div id="app">
+  <div id="selftest" hidden></div>
+  <header id="head">
+    <div class="top"><nav id="levels" aria-label="Уровни"></nav><button id="rulesBtn">Правила</button></div>
+    <div id="title"></div>
+    <p id="hint"></p>
+    <div id="sky" aria-label="Ходы до вечера"></div>
+  </header>
+  <div id="stage"><svg id="board" role="img" aria-label="Огород"></svg></div>
+  <footer id="foot">
+    <div id="controls">
+      <button id="undoBtn" aria-label="Отменить ход">↶ Отменить</button>
+      <button id="waitBtn">Ждать</button>
+      <button id="restartBtn" aria-label="Начать заново">↻ Заново</button>
+    </div>
+    <section id="end" hidden></section>
+  </footer>
+</div>
+<div id="overlay" hidden></div>
+<details id="host">
+  <summary>Для ведущего теста</summary>
+  <div><label>Тестер: <input id="tester" placeholder="номер: Т1, Т2…" autocomplete="off"></label></div>
+  <div><button id="copy">Скопировать журнал</button><button id="unlock">Открыть все уровни</button><button id="wipe">Стереть журнал</button><span id="hostmsg"></span></div>
+  <textarea id="dump" hidden readonly></textarea>
   <p id="question"></p>
-</main>
+</details>
 <script src="levels.js"></script>
 <script src="rules.js"></script>
 <script>
 (function () {
   'use strict';
   const R = window.RULES, LV = R.levels, OTHERS = R.MECHANICS.slice(1).map(m => m.id);
+  // Планы самопроверки — копия поля plan и par из games/hedge/check.json.
+  const PLANS = {
+    first:    { par: 3, plan: ['срез B1', 'срез A1', 'срез A1'] },
+    three:    { par: 5, plan: ['срез A1', 'срез A1', 'срез A1', 'срез B1', 'срез C1'] },
+    frost:    { par: 3, plan: ['срез B1', 'срез A1', 'сгон на B2'] },
+    thin:     { par: 2, plan: ['сгон на C3', 'срез E1'] },
+    stuck:    { par: 3, plan: ['срез B1', 'срез C1', 'срез B1'] },
+    extra:    { par: 3, plan: ['срез D2', 'срез C1', 'срез B1'] },
+    cutfrost: { par: 2, plan: ['срез C1', 'сгон на B4'] },
+    sweep:    { par: 2, plan: ['сгон на C4', 'сгон на B4'] },
+  };
+  // Короткие карточки при первом появлении механики (полный текст правил — по кнопке «Правила»).
+  const CARDS = {
+    otpil: { title: 'Изгородь растёт сама', items: [
+      ['bud', 'Каждый ход побег вырастает на клетку туда, куда смотрит почка. Упрётся — повернёт.'],
+      ['ghost', 'Бледная почка показывает, куда он вырастет, если ждать.'],
+      ['cut', 'Коснитесь ветки — всё за срезом засохнет, а из среза пойдут два новых побега поперёк.'],
+      ['danger', 'До вечера не пустите изгородь на грядки.'] ] },
+    sgon: { title: 'Иней', items: [
+      ['frost1', 'В клетку с инеем побег не растёт — иней его держит.'],
+      ['sweep', 'Коснитесь клетки рядом с инеем — иней сметётся на неё. Больше двух слоёв не бывает.'],
+      ['frost2', 'К вечеру грядки должны быть без инея. Капля под солнышком — оттепель: снимет слой.'] ] },
+    podpor: { title: 'Подпор', items: [
+      ['turn', 'Если побег упёрся, его рост забирает самый длинный из выросших побегов…'],
+      ['amber', '…и тот вырастает дальше. Янтарная почка и «+1» показывают, докуда.'] ] },
+  };
+
   const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const q = new URLSearchParams(location.search), FORCED = (q.get('off') || '').split(',').filter(Boolean);
+  const SELFTEST = q.get('selftest') === '1', NOCARD = q.get('card') === '0' || SELFTEST;
   const nameOf = m => String(R.moveName(m)), mech = id => R.MECHANICS.find(m => m.id === id);
   const KEY = 'pipeline-game:' + R.NAME;
-  const store = { get() { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } },
-                  set(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* журнал останется в памяти страницы */ } } };
+  const store = { get() { if (SELFTEST) return null; try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } },
+                  set(v) { if (SELFTEST) return; try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) { /* журнал останется в памяти страницы */ } } };
   const blank = () => ({ game: R.NAME, started: new Date().toISOString(), tester: '', off: FORCED, levels: {}, trace: [] });
   let J = store.get() || blank();
-  let li = 0, S = null, hist = [], sel = null, stamp = Date.now(), openAll = q.has('all'), wipeArmed = false;
+  let li = 0, S = null, hist = [], stamp = Date.now(), openAll = q.has('all'), wipeArmed = false;
+  let anim = null, pressed = null, cardsSeen = new Set();
 
-  // --- журнал плейтеста: по каждому уровню время до первой победы, ходы, отмены, рестарты, провалы, подсказки
+  // --- журнал плейтеста (формат оболочки kit/index.html и stages/5-playtest.md)
   const rec = () => (J.levels[LV[li].id] = J.levels[LV[li].id] || { opened: 0, won: false, ms_to_first_win: 0, moves_to_first_win: 0, moves: 0, undos: 0, restarts: 0, fails: 0, rules_opened: 0, best_moves: null });
   function note(kind, detail) {
     const now = Date.now(), r = rec();
-    if (!r.won) r.ms_to_first_win += now - stamp;                        // время уровня идёт, пока он открыт и ещё не пройден
+    if (!r.won) r.ms_to_first_win += now - stamp;
     stamp = now;
     if (J.trace.length < 3000) J.trace.push([Math.round((now - Date.parse(J.started)) / 1000), LV[li].id, kind].concat(detail === undefined ? [] : [detail]));
     store.set(J);
   }
 
-  // --- уровень: на нём включены ядро и механики из uses; ?off выключает ещё
+  // --- уровни, ходы, отмена (логика оболочки kit без изменений; картинка — своя)
   const offOf = lv => OTHERS.filter(m => !lv.uses.includes(m) || FORCED.includes(m));
   const firstUse = i => LV[i].uses.filter(m => !LV.slice(0, i).some(l => l.uses.includes(m)));
   const unlocked = i => openAll || i === 0 || LV.slice(0, i).every(l => (J.levels[l.id] || {}).won);
+  const freshMechs = i => (i === 0 ? [R.MECHANICS[0].id] : []).concat(firstUse(i)).filter(m => !FORCED.includes(m));
   function open(i) {
     if (i < 0 || i >= LV.length) return false;
     if (S) note('leave');
-    li = i; S = R.init(LV[li], offOf(LV[li])); hist = []; sel = null; stamp = Date.now();
-    rec().opened += 1; note('open'); $('rulesbox').hidden = true; draw(); return true;
+    li = i; S = R.init(LV[li], offOf(LV[li])); hist = []; stamp = Date.now(); anim = null; pressed = null;
+    rec().opened += 1; note('open'); closeOverlay(); render();
+    const fresh = freshMechs(i).filter(m => !cardsSeen.has(m));
+    if (!NOCARD && fresh.length) showCard(fresh);
+    return true;
   }
-  function act(move, direct) {                                           // direct — ход из view; иначе ход ищется по имени
+  function act(move, direct) {
     if (R.over(S)) return false;
     const m = !direct && typeof move === 'string' ? R.legal(S).find(x => nameOf(x) === move) : move;
     if (m === undefined) return false;
-    hist.push(S); S = R.apply(S, m); sel = null;
+    const prev = S;
+    hist.push(S); S = R.apply(S, m); pressed = null;
     const r = rec(); r.moves += 1; if (!r.won) r.moves_to_first_win += 1;
     note('move', nameOf(m));
     if (R.won(S)) { note('win', hist.length); r.won = true; r.best_moves = r.best_moves === null ? hist.length : Math.min(r.best_moves, hist.length); store.set(J); }
     else if (R.over(S)) { r.fails += 1; note('fail'); }
-    draw(); return true;
+    startAnim(prev, S, nameOf(m));
+    return true;
   }
-  function undo() { if (!hist.length || R.won(S)) return false; S = hist.pop(); sel = null; rec().undos += 1; note('undo'); draw(); return true; }
-  function restart() { S = R.init(LV[li], offOf(LV[li])); hist = []; sel = null; rec().restarts += 1; note('restart'); draw(); return true; }
-  function tap(it) {
-    if (it.move !== undefined) return act(it.move, true);
-    if (it.select !== undefined) { sel = sel === it.select ? null : it.select; draw(); return true; }
-    return false;
+  function undo() { if (!hist.length || R.won(S)) return false; S = hist.pop(); anim = null; pressed = null; rec().undos += 1; note('undo'); render(); return true; }
+  function restart() { S = R.init(LV[li], offOf(LV[li])); hist = []; anim = null; pressed = null; rec().restarts += 1; note('restart'); render(); return true; }
+
+  // --- ввод: касание клетки и «Ждать». Идущая анимация сразу доигрывается до конца, ход не теряется.
+  const COLS = 'ABCDEF', U = 100;
+  const K = (x, y) => x + ',' + y, XY = s => s.split(',').map(Number), NM = (x, y) => COLS[x] + (y + 1);
+  const cellOf = s => K(COLS.indexOf(s[0]), +s.slice(1) - 1);
+  function input(fn) { if (anim) finishAnim(); return fn(); }
+  function moveAt(x, y) {
+    if (!S || R.over(S)) return null;
+    const names = R.legal(S).map(nameOf), c = NM(x, y);
+    return names.find(n => n === 'срез ' + c || n === 'сгон на ' + c) || null;
+  }
+  const tapCell = (x, y) => input(() => { const n = moveAt(x, y); return n ? act(n) : false; });
+  const pressWait = () => input(() => act('ждать'));
+
+  // --- геометрия
+  const DV = { N: [0, -1], E: [1, 0], S: [0, 1], W: [-1, 0] }, ANG = { E: 0, S: 90, W: 180, N: 270 }, CW = { N: 'E', E: 'S', S: 'W', W: 'N' };
+  const clamp = v => v < 0 ? 0 : v > 1 ? 1 : v, ease = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2, lerp = (a, b, t) => a + (b - a) * t;
+  const r1 = n => Math.round(n * 10) / 10;
+  const cen = c => { const [x, y] = XY(c); return [x * U + U / 2, y * U + U / 2]; };
+  const hsh = c => { const [x, y] = XY(c); let v = Math.imul(x + 11, 374761393) ^ Math.imul(y + 7, 668265263); v = Math.imul(v ^ (v >>> 13), 1274126177); return (v ^ (v >>> 16)) >>> 0; };
+  const dims = lv => [lv.map[0].length, lv.map.length];
+  const on = (st, m) => !st.off.includes(m);
+  const VB = (w, h) => ({ x: -14, y: -80, w: w * U + 28, h: h * U + 94 });
+  const parentPt = (hedge, c) => { const h = hedge[c], [cx, cy] = cen(c); return h.p ? cen(h.p) : [cx, -36]; };
+
+  // --- рисование: земля, грядки, овощи
+  const PAL = { soilA: '#b8916a', soilB: '#b18a63', gap: '#8f6b4a', bed: '#694630', rim: '#d4ae77', furrow: '#573826',
+    bark: '#3f2618', wood: '#7b4b2d', dry: '#c2a477', leaf: '#4f7d3b', leaf2: '#699a4c', vein: '#3a6029', hip: '#c9472d',
+    bud: '#e2577c', budEdge: '#8d2343', ghost: '#3f7d3a', danger: '#cf3f2e', amber: '#dd8f16', ice: '#7ea6cf' };
+  function veg(kind, x, y, s, faded) {
+    const o = faded ? ' opacity=".55"' : '';
+    if (kind === 0) return `<g transform="translate(${x},${y}) scale(${s})"${o}><circle r="16" fill="#79a85a"/><circle r="11" fill="#a6cf82"/><path d="M-7,1 Q0,-7 7,1 M-4,6 Q0,1 4,6" stroke="#79a85a" stroke-width="2" fill="none"/></g>`;
+    if (kind === 1) return `<g transform="translate(${x},${y}) scale(${s})"${o}><path d="M0,0 L-9,-16 M0,0 L0,-19 M0,0 L9,-16" stroke="#6e9e4e" stroke-width="4" stroke-linecap="round"/><ellipse cy="2" rx="8" ry="6" fill="#e3893a"/></g>`;
+    return `<g transform="translate(${x},${y}) scale(${s})"${o}><ellipse cx="-7" cy="-8" rx="6" ry="11" transform="rotate(-25 -7 -8)" fill="#5f8f45"/><ellipse cx="7" cy="-8" rx="6" ry="11" transform="rotate(25 7 -8)" fill="#5f8f45"/><path d="M-6,-3 L-8,-15 M6,-3 L8,-15" stroke="#a33a52" stroke-width="1.6"/><circle cy="3" r="8" fill="#963049"/></g>`;
+  }
+  function ground(T, w, h) {
+    let s = '';
+    // живая изгородь у верхнего края: отсюда растут побеги
+    for (let i = 0, x = -12; x < w * U + 20; i++, x += 23) {
+      const j = (i * 37) % 11;
+      s += `<circle cx="${x}" cy="${-42 + (j % 5) - 2}" r="${21 + (j % 4)}" fill="${i % 2 ? '#3d6533' : '#46703a'}"/>`;
+    }
+    for (let i = 0, x = 0; x < w * U; i++, x += 31) s += `<circle cx="${x + 8}" cy="${-56 + (i % 3) * 4}" r="${12 + (i % 3) * 2}" fill="#5b8a46"/>`;
+    for (let i = 0, x = 24; x < w * U; i++, x += 57) s += `<ellipse cx="${x}" cy="${-30 - (i % 2) * 18}" rx="5" ry="6" fill="${PAL.hip}"/>`;
+    s += `<rect x="-8" y="-8" width="${w * U + 16}" height="${h * U + 16}" rx="16" fill="${PAL.gap}"/>`;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const c = K(x, y), v = hsh(c);
+      s += `<rect x="${x * U + 2}" y="${y * U + 2}" width="${U - 4}" height="${U - 4}" rx="9" fill="${(x + y) % 2 ? PAL.soilA : PAL.soilB}"/>`;
+      s += `<ellipse cx="${x * U + 18 + v % 60}" cy="${y * U + 20 + (v >> 5) % 60}" rx="4" ry="3" fill="#a07b56"/><ellipse cx="${x * U + 30 + (v >> 9) % 50}" cy="${y * U + 30 + (v >> 13) % 55}" rx="3" ry="2" fill="#c8a47c"/>`;
+    }
+    for (const c of T.beds) {
+      const [x, y] = XY(c), v = hsh(c), trampled = T.hedge[c], kind = v % 3;
+      s += `<rect x="${x * U + 7}" y="${y * U + 7}" width="${U - 14}" height="${U - 14}" rx="13" fill="${PAL.bed}" stroke="${PAL.rim}" stroke-width="5"/>`;
+      s += `<path d="M${x * U + 16},${y * U + 38} H${x * U + 84} M${x * U + 16},${y * U + 70} H${x * U + 84}" stroke="${PAL.furrow}" stroke-width="3" stroke-linecap="round"/>`;
+      s += veg(kind, x * U + 32, y * U + 36, .95, trampled) + veg((kind + 1) % 3, x * U + 68, y * U + 66, .95, trampled) + veg(kind, x * U + 70, y * U + 30, .6, trampled) + veg((kind + 2) % 3, x * U + 30, y * U + 72, .6, trampled);
+    }
+    return s;
+  }
+  // --- иней: один слой — полупрозрачная изморозь и одна снежинка; два слоя — плотный сугроб и две снежинки
+  function flake(x, y, r, col) {
+    let d = '';
+    for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3, dx = Math.cos(a) * r, dy = Math.sin(a) * r; d += `M${r1(x - dx)},${r1(y - dy)} L${r1(x + dx)},${r1(y + dy)} `; }
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3, bx = x + Math.cos(a) * r * .6, by = y + Math.sin(a) * r * .6, l = r * .32;
+      d += `M${r1(bx + Math.cos(a + .9) * l)},${r1(by + Math.sin(a + .9) * l)} L${r1(bx)},${r1(by)} L${r1(bx + Math.cos(a - .9) * l)},${r1(by + Math.sin(a - .9) * l)} `; }
+    return `<path d="${d}" stroke="${col}" stroke-width="${r > 12 ? 3.2 : 2.6}" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
+  }
+  function frostAt(cx, cy, n, alpha) {
+    if (!n || alpha <= 0) return '';
+    const x = cx - 50, y = cy - 50;
+    if (n === 1) return `<g opacity="${r1(alpha * 100) / 100}"><rect x="${x + 5}" y="${y + 5}" width="90" height="90" rx="16" fill="#eef5fc" opacity=".62"/>` +
+      `<rect x="${x + 5}" y="${y + 5}" width="90" height="90" rx="16" fill="none" stroke="#ffffff" stroke-width="3" stroke-dasharray="3 7" opacity=".9"/>` + flake(cx, cy, 18, PAL.ice) + '</g>';
+    return `<g opacity="${r1(alpha * 100) / 100}"><rect x="${x + 4}" y="${y + 8}" width="92" height="88" rx="18" fill="#b9cde3"/><rect x="${x + 4}" y="${y + 4}" width="92" height="86" rx="18" fill="#fbfdff"/>` +
+      `<path d="M${x + 10},${y + 30} q14,-12 28,0 q14,-12 28,0 q14,-12 26,0" stroke="#d7e5f3" stroke-width="4" fill="none"/>` +
+      flake(cx - 18, cy + 8, 15, PAL.ice) + flake(cx + 20, cy - 6, 15, PAL.ice) + '</g>';
+  }
+  // --- изгородь: ветка шиповника с шипами, листьями и ягодами; кончик — почка со стрелкой
+  function leaf(x, y, a, s, fill) {
+    return `<g transform="translate(${r1(x)},${r1(y)}) rotate(${r1(a)}) scale(${r1(s * 100) / 100})"><path d="M0,0 C6,-10 19,-10 27,0 C19,10 6,10 0,0Z" fill="${fill}"/><path d="M2,0 H22" stroke="${fill === PAL.dry ? '#a5875c' : PAL.vein}" stroke-width="1.6"/></g>`;
+  }
+  function branch(hedge, c, prog, dry, op) {
+    const P = parentPt(hedge, c), Q0 = cen(c), Q = [lerp(P[0], Q0[0], prog), lerp(P[1], Q0[1], prog)], v = hsh(c);
+    const ang = Math.atan2(Q0[1] - P[1], Q0[0] - P[0]) * 180 / Math.PI, nx = -(Q0[1] - P[1]) / 100, ny = (Q0[0] - P[0]) / 100;
+    const len = Math.hypot(Q0[0] - P[0], Q0[1] - P[1]) || 1, ux = (Q0[0] - P[0]) / len, uy = (Q0[1] - P[1]) / len;
+    let s = `<g opacity="${r1(op * 100) / 100}">`;
+    s += `<line x1="${r1(P[0])}" y1="${r1(P[1])}" x2="${r1(Q[0])}" y2="${r1(Q[1])}" stroke="${PAL.bark}" stroke-width="15" stroke-linecap="round"/>`;
+    s += `<line x1="${r1(P[0])}" y1="${r1(P[1])}" x2="${r1(Q[0])}" y2="${r1(Q[1])}" stroke="${PAL.wood}" stroke-width="8" stroke-linecap="round"/>`;
+    if (dry > 0) s += `<line x1="${r1(P[0])}" y1="${r1(P[1])}" x2="${r1(Q[0])}" y2="${r1(Q[1])}" stroke="${PAL.dry}" stroke-width="13" stroke-linecap="round" opacity="${r1(dry * 100) / 100}"/>`;
+    const lp = clamp((prog - .45) / .55);
+    if (lp > 0) {
+      const tx = lerp(P[0], Q0[0], .32), ty = lerp(P[1], Q0[1], .32), side = v % 2 ? 1 : -1;     // шип
+      s += `<path d="M${r1(tx - ux * 5 + nx * side * 6)},${r1(ty - uy * 5 + ny * side * 6)} L${r1(tx + nx * side * 15)},${r1(ty + ny * side * 15)} L${r1(tx + ux * 5 + nx * side * 6)},${r1(ty + uy * 5 + ny * side * 6)}Z" fill="${PAL.bark}" opacity="${lp}"/>`;
+      const mx = lerp(P[0], Q0[0], .6), my = lerp(P[1], Q0[1], .6), sc = (.85 + (v % 7) / 30) * lp, fill = dry > .5 ? PAL.dry : PAL.leaf;
+      s += leaf(mx + nx * 6, my + ny * 6, ang - 55, sc, fill) + leaf(mx - nx * 6, my - ny * 6, ang + 55, sc * .9, dry > .5 ? PAL.dry : PAL.leaf2);
+      if (v % 4 === 1 && hedge[c]) s += `<ellipse cx="${r1(Q0[0] - nx * 16)}" cy="${r1(Q0[1] - ny * 16)}" rx="6.5" ry="8" fill="${dry > .5 ? '#a98b62' : PAL.hip}" opacity="${lp}"/>`;
+    }
+    return s + '</g>';
+  }
+  function bud(x, y, a, opt) {
+    opt = opt || {};
+    const sc = opt.scale === undefined ? 1 : opt.scale, op = opt.op === undefined ? 1 : opt.op;
+    if (opt.ghost) {
+      const col = opt.ghost;
+      return `<g transform="translate(${r1(x)},${r1(y)}) rotate(${r1(a)})" opacity="${op}"><path d="M-6,-11 C7,-15 19,-6 25,0 C19,6 7,15 -6,11 C-12,6 -12,-6 -6,-11Z" fill="${col}" fill-opacity=".28" stroke="${col}" stroke-width="3" stroke-dasharray="5 4"/></g>`;
+    }
+    return `<g transform="translate(${r1(x)},${r1(y)}) rotate(${r1(a)}) scale(${r1(sc * 100) / 100})" opacity="${r1(op * 100) / 100}">` +
+      `<path d="M-14,0 L-3,-11 L-1,0 L-3,11Z" fill="${PAL.leaf}"/>` +
+      `<path d="M-6,-11 C7,-15 19,-6 25,0 C19,6 7,15 -6,11 C-12,6 -12,-6 -6,-11Z" fill="${PAL.bud}" stroke="${PAL.budEdge}" stroke-width="2.5"/>` +
+      `<path d="M-2,-5 C6,-7 12,-4 17,-1" stroke="#f7b2c4" stroke-width="2.4" fill="none" stroke-linecap="round"/>` +
+      `<path d="M31,-10 L41,0 L31,10" fill="none" stroke="${PAL.budEdge}" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>` +
+      `<path d="M31,-10 L41,0 L31,10" fill="none" stroke="#fff3dc" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+  }
+  const budAt = (cx, cy, d, opt) => { const o = opt && opt.off || 12; return bud(cx + DV[d][0] * o, cy + DV[d][1] * o, ANG[d], opt); };
+  const pairOff = (T, c) => T.tips.filter(u => u.c === c).length > 1 ? 24 : 12;   // два побега из одного среза — почки врозь
+  function turnArc(c, from, col) {   // упёрся — повернёт по часовой
+    const [cx, cy] = cen(c), r = 33, a0 = (ANG[from] + 25) * Math.PI / 180, a1 = (ANG[from] + 80) * Math.PI / 180;
+    const x0 = cx + Math.cos(a0) * r, y0 = cy + Math.sin(a0) * r, x1 = cx + Math.cos(a1) * r, y1 = cy + Math.sin(a1) * r;
+    const tx = -Math.sin(a1), ty = Math.cos(a1), nx = Math.cos(a1), ny = Math.sin(a1);
+    return `<path d="M${r1(x0)},${r1(y0)} A${r},${r} 0 0 1 ${r1(x1)},${r1(y1)}" stroke="#fff3dc" stroke-width="9" fill="none" stroke-linecap="round"/>` +
+      `<path d="M${r1(x0)},${r1(y0)} A${r},${r} 0 0 1 ${r1(x1)},${r1(y1)}" stroke="${col}" stroke-width="4.5" fill="none" stroke-linecap="round"/>` +
+      `<path d="M${r1(x1 + tx * 9)},${r1(y1 + ty * 9)} L${r1(x1 + nx * 8 - tx * 2)},${r1(y1 + ny * 8 - ty * 2)} L${r1(x1 - nx * 8 - tx * 2)},${r1(y1 - ny * 8 - ty * 2)}Z" fill="${col}" stroke="#fff3dc" stroke-width="1.5"/>`;
+  }
+  function hand(c) {
+    const [cx, cy] = cen(c);
+    return `<g transform="translate(${cx},${cy})" pointer-events="none"><circle r="22" fill="none" stroke="#fff" stroke-width="5" class="ripple"/>` +
+      `<g class="bob"><g transform="translate(6,8) rotate(-28)"><rect x="-8" y="0" width="16" height="40" rx="8" fill="#fff" stroke="#3a2f28" stroke-width="3"/>` +
+      `<rect x="-10" y="28" width="38" height="36" rx="12" fill="#fff" stroke="#3a2f28" stroke-width="3"/><rect x="-6" y="31" width="30" height="20" rx="8" fill="#fff"/>` +
+      `<path d="M8,32 v10 M18,34 v9" stroke="#3a2f28" stroke-width="2.5" stroke-linecap="round"/><ellipse cx="-11" cy="44" rx="7" ry="12" transform="rotate(-25 -11 44)" fill="#fff" stroke="#3a2f28" stroke-width="3"/></g></g></g>`;
+  }
+  const cellBox = (c, inset, attrs) => { const [x, y] = XY(c); return `<rect x="${x * U + inset}" y="${y * U + inset}" width="${U - 2 * inset}" height="${U - 2 * inset}" rx="${14 - inset / 3}" ${attrs}/>`; };
+
+  // --- прогноз «если ждать»: та же функция правил R.apply на копии; картинка только читает результат
+  function forecast(T) {
+    if (R.over(T)) return null;
+    const W = R.apply(T, 'ждать'), born = Object.keys(W.hedge).filter(c => !T.hedge[c]), depth = {};
+    const dep = c => depth[c] !== undefined ? depth[c] : (depth[c] = born.includes(W.hedge[c].p) ? dep(W.hedge[c].p) + 1 : 0);
+    born.forEach(dep);
+    const turned = [];
+    for (const t of T.tips) if (W.tips.some(u => u.c === t.c && u.d === CW[t.d])) turned.push({ c: t.c, from: t.d });
+    let gift = null;                                 // прибавка подпора: клетки глубже первой в одной цепочке роста
+    for (const c of born) if (depth[c] >= 1) { let root = c; while (depth[root] > 0) root = W.hedge[root].p;
+      const from = W.hedge[root].p, got = Math.max(depth[c], gift && gift.from === from ? gift.got : 0);
+      gift = { from, got, first: gift && gift.from === from ? gift.first : null }; if (depth[c] === 1) gift.first = c; }
+    return { W, born, depth, turned, gift, lostBed: W.lost && W.lost.bed };
   }
 
-  // --- картинка
-  function draw() {
-    const lv = LV[li], v = R.view(S, sel), ended = R.over(S), won = R.won(S), board = $('board');
-    $('levels').innerHTML = LV.map((l, i) => `<button data-i="${i}" class="${i === li ? 'cur ' : ''}${(J.levels[l.id] || {}).won ? 'won' : ''}" ${unlocked(i) ? '' : 'disabled'} aria-label="Уровень ${i + 1}">${i + 1}</button>`).join('');
-    const cur = $('levels').children[li];                                // длинная полоса уровней: текущий — в середину
-    $('levels').scrollLeft = cur.offsetLeft - $('levels').offsetLeft - ($('levels').clientWidth - cur.offsetWidth) / 2;
-    $('title').textContent = `${li + 1}. ${lv.title}`; $('hint').textContent = lv.hint;
-    const fresh = (li === 0 ? [R.MECHANICS[0].id] : []).concat(firstUse(li)).filter(m => !FORCED.includes(m));
-    $('newrule').hidden = !fresh.length;
-    $('newrule').innerHTML = fresh.map(m => `<b>${li === 0 && m === R.MECHANICS[0].id ? 'Правило' : 'Новое правило'}: ${esc(mech(m).name)}</b>${esc(mech(m).rule)}`).join('<br>');
-    $('hud').innerHTML = (v.hud || []).map(h => `<span class="${h.tone ? 't-' + esc(h.tone) : ''}">${esc(h.label)}: <b>${esc(h.value)}</b></span>`).join('');
-    board.style.aspectRatio = `${v.w} / ${v.h}`;
-    board.style.maxWidth = Math.round(window.innerHeight * 0.55 * v.w / v.h) + 'px';     // высокое поле не выше половины экрана
-    board.style.fontSize = (board.clientWidth / v.w) + 'px';
-    board.innerHTML = (v.lines || []).length ? `<svg viewBox="0 0 ${v.w} ${v.h}" preserveAspectRatio="none">` +
-      v.lines.map(l => `<line x1="${l.x1 + .5}" y1="${l.y1 + .5}" x2="${l.x2 + .5}" y2="${l.y2 + .5}" class="${l.tone ? 't-' + esc(l.tone) : ''}"${l.dash ? ' stroke-dasharray=".15 .15"' : ''}/>`).join('') + '</svg>' : '';
-    for (const it of v.items) {
-      const can = !ended && (it.move !== undefined || it.select !== undefined), el = document.createElement(can ? 'button' : 'div');
-      el.className = 'it' + (it.tone ? ' t-' + it.tone : '') + (can ? ' tap' : '') + (it.corner ? ' corner' : '') + (it.select !== undefined && it.select === sel ? ' sel' : '');
-      el.style.cssText = `left:${it.x / v.w * 100}%;top:${it.y / v.h * 100}%;width:${(it.w || 1) / v.w * 100}%;height:${(it.h || 1) / v.h * 100}%`;
-      el.innerHTML = `<span class="g">${esc(it.glyph === undefined ? '' : it.glyph)}</span>` + (it.label === undefined ? '' : `<span class="lb">${esc(it.label)}</span>`);
-      if (can) { el.setAttribute('aria-label', it.move !== undefined ? nameOf(it.move) : 'выбрать'); el.addEventListener('click', () => tap(it));
-        if (it.move !== undefined) el.dataset.move = nameOf(it.move); else el.dataset.select = String(it.select); }
-      board.appendChild(el);
-    }
-    $('moves').innerHTML = '';                                           // ходы вне поля (например, «ждать»)
-    for (const b of (ended ? [] : v.buttons || [])) { const el = document.createElement('button'); el.textContent = b.label; el.dataset.move = nameOf(b.move); el.addEventListener('click', () => act(b.move, true)); $('moves').appendChild(el); }
-    $('events').textContent = (S.events || []).join(' ');
-    const end = $('end'); end.hidden = !ended; end.className = won ? 'win' : 'lose';
-    if (won) end.innerHTML = `<b>Уровень пройден за ${hist.length} ${hist.length % 10 === 1 && hist.length % 100 !== 11 ? 'ход' : 'ходов'}.</b><br>` +
-      (li + 1 < LV.length ? '<button class="main" data-do="next">Дальше</button>' : 'Это был последний уровень. Спасибо, что сыграли!<br>') + '<button data-do="restart">Сыграть уровень ещё раз</button>';
-    else if (ended) end.innerHTML = `<b>${esc(R.why(S))}</b><br><button class="main" data-do="undo">Отменить ход</button><button data-do="restart">Начать заново</button>`;
-    $('undo').disabled = !hist.length || won;
+  // --- анимация шага мира: S уже новое, картинка тянется от прежнего состояния за ~0,55 с
+  function startAnim(F, T, move) {
+    const kind = move === 'ждать' ? 'wait' : move.startsWith('срез') ? 'cut' : 'sweep', arg = kind === 'wait' ? null : cellOf(move.split(' ').pop());
+    const dead = Object.keys(F.hedge).filter(c => !T.hedge[c]), born = Object.keys(T.hedge).filter(c => !F.hedge[c]), depth = {};
+    const dep = c => depth[c] !== undefined ? depth[c] : (depth[c] = born.includes(T.hedge[c].p) ? dep(T.hedge[c].p) + 1 : 0);
+    born.forEach(dep);
+    let mid = { ...F.frost }, src = [];
+    if (kind === 'sweep') { const [x, y] = XY(arg);
+      src = [[0, -1], [1, 0], [0, 1], [-1, 0]].map(([dx, dy]) => K(x + dx, y + dy)).filter(c => F.frost[c] > 0);
+      const add = src.reduce((a, c) => a + F.frost[c], 0); src.forEach(c => delete mid[c]); mid[arg] = (mid[arg] || 0) + add; }
+    const thaw = Object.keys(mid).some(c => (T.frost[c] || 0) !== mid[c]);
+    if (!thaw) mid = { ...T.frost };
+    anim = { F, T, kind, arg, dead, born, depth, mid, src, thaw, t0: performance.now(), dur: 560 };
+    render(0);
+    requestAnimationFrame(frame);
   }
+  const win = (A, c) => { const d = A.depth[c]; return d === 0 ? [.26, .56] : [.56 + (d - 1) * .12, .68 + (d - 1) * .12]; };
+  function frame(now) {
+    if (!anim) return;
+    const p = (now - anim.t0) / anim.dur;
+    if (p >= 1) finishAnim(); else { paint(p); requestAnimationFrame(frame); }
+  }
+  function finishAnim() { if (!anim) return; anim = null; render(); }
+
+  // --- кадр поля. p — доля анимации (без анимации — покой с прогнозом и подсказками касания)
+  function paint(p) {
+    const A = anim, T = S, lv = T.level, [w, h] = dims(lv), v = VB(w, h), live = !A && !R.over(T);
+    const svg = $('board');
+    svg.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`);
+    let s = ground(T, w, h);
+    const frostOn = on(T, 'sgon');
+    // грядки под угрозой инея: к вечеру слоёв больше, чем оттепелей впереди
+    const thawsLeft = (lv.thaw || []).filter(n => n > T.t && n <= lv.steps).length, last = lv.steps - T.t <= 1;
+    // иней
+    if (!A) for (const [c, n] of Object.entries(T.frost)) { const [cx, cy] = cen(c); s += frostAt(cx, cy, n, 1); }
+    else {
+      const ps = ease(clamp(p / .34)), pt = clamp((p - .7) / .3), cells = new Set([...Object.keys(A.mid), ...Object.keys(A.F.frost), ...Object.keys(T.frost)]);
+      for (const c of cells) {
+        const [cx, cy] = cen(c);
+        if (A.kind === 'sweep' && ps < 1 && (A.src.includes(c) || c === A.arg)) continue;
+        if (A.thaw) s += frostAt(cx, cy, A.mid[c] || 0, 1 - pt) + frostAt(cx, cy, T.frost[c] || 0, pt);
+        else s += frostAt(cx, cy, A.mid[c] || 0, 1);
+      }
+      if (A.kind === 'sweep' && ps < 1) {
+        const [tx, ty] = cen(A.arg);
+        s += frostAt(tx, ty, A.F.frost[A.arg] || 0, 1);
+        for (const c of A.src) { const [sx, sy] = cen(c); s += frostAt(lerp(sx, tx, ps), lerp(sy, ty, ps), A.F.frost[c], 1 - ps * .25); }
+      }
+    }
+    // рамки грядок, которым к вечеру грозит иней
+    if (frostOn && !R.over(T) && !A) for (const c of T.beds) if ((T.frost[c] || 0) > thawsLeft)
+      s += cellBox(c, 3, `fill="none" stroke="${last ? PAL.danger : PAL.amber}" stroke-width="6" stroke-dasharray="14 8"${last ? ' class="pulse"' : ''}`);
+    // куда можно смести иней: голубая рамка и шевроны от инея к клетке
+    if (live && frostOn) {
+      const targets = R.legal(T).map(nameOf).filter(n => n.startsWith('сгон на ')).map(n => cellOf(n.slice(8)));
+      for (const c of targets) {
+        const [x, y] = XY(c);
+        for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
+          const nc = K(x + dx, y + dy); if (!(T.frost[nc] > 0)) continue;
+          const ex = x * U + 50 + dx * 50, ey = y * U + 50 + dy * 50, a = Math.atan2(-dy, -dx) * 180 / Math.PI;
+          s += `<g transform="translate(${ex},${ey}) rotate(${a})"><path d="M-9,-12 L5,0 L-9,12" fill="none" stroke="#5f86b0" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/><path d="M-9,-12 L5,0 L-9,12" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+        }
+      }
+    }
+    // ветки
+    const H = T.hedge;
+    if (A) for (const c of A.dead) { const dp = clamp(p / .3), op = 1 - clamp((p - .12) / .28); if (op > 0) s += branch(A.F.hedge, c, 1, dp, op); }
+    for (const c of Object.keys(H)) {
+      if (A && A.born.includes(c)) { const [a, b] = win(A, c), k = ease(clamp((p - a) / (b - a))); if (k > 0) s += branch(H, c, k, 0, 1); }
+      else s += branch(H, c, 1, 0, 1);
+    }
+    // срез: светлый спил там, откуда пойдут новые побеги
+    for (const t of T.tips) if (t.len === 0 && !(A && A.kind === 'cut' && t.c === A.arg && p < .5)) { const [cx, cy] = cen(t.c); s += `<circle cx="${cx}" cy="${cy}" r="9" fill="#f1dcb0" stroke="${PAL.bark}" stroke-width="3"/>`; }
+    // прогноз «если ждать»
+    const fc = live ? forecast(T) : null;
+    if (fc) {
+      const gold = fc.gift && fc.gift.got > 0 && on(T, 'podpor');
+      for (const c of fc.born.slice().sort((a, b) => fc.depth[a] - fc.depth[b])) {
+        const P = cen(fc.W.hedge[c].p), Q = cen(c), bed = T.beds.includes(c), col = bed ? PAL.danger : fc.depth[c] > 0 ? PAL.amber : PAL.ghost;
+        if (bed) s += cellBox(c, 4, `fill="${PAL.danger}" fill-opacity=".22" stroke="${PAL.danger}" stroke-width="6" class="pulse"`);
+        s += `<line x1="${P[0]}" y1="${P[1]}" x2="${Q[0]}" y2="${Q[1]}" stroke="#fff3dc" stroke-width="9" stroke-linecap="round" stroke-dasharray="1 15" opacity=".8"/>`;
+        s += `<line x1="${P[0]}" y1="${P[1]}" x2="${Q[0]}" y2="${Q[1]}" stroke="${col}" stroke-width="6" stroke-linecap="round" stroke-dasharray="9 9"/>`;
+        const endHere = !fc.born.some(q => fc.W.hedge[q].p === c);
+        const d = fc.W.hedge[c].a;
+        if (endHere) s += budAt(Q[0], Q[1], d, { ghost: col, op: .95 });
+        else s += `<circle cx="${Q[0]}" cy="${Q[1]}" r="7" fill="${col}" opacity=".7"/>`;
+      }
+      for (const b of fc.turned) {
+        s += turnArc(b.c, b.from, gold ? PAL.amber : '#6b5a48');
+        if (gold && fc.gift.first) {       // рост упёршегося уходит самому длинному
+          const [ax, ay] = cen(b.c), [bx, by] = cen(fc.gift.first), mx = (ax + bx) / 2 + (by - ay) * .25, my = (ay + by) / 2 - (bx - ax) * .25;
+          s += `<path d="M${ax},${ay} Q${r1(mx)},${r1(my)} ${bx},${by}" fill="none" stroke="${PAL.amber}" stroke-width="3.5" stroke-dasharray="2 8" stroke-linecap="round" opacity=".9"/>`;
+        }
+      }
+      if (fc.lostBed && !fc.born.includes(fc.lostBed)) s += cellBox(fc.lostBed, 4, `fill="${PAL.danger}" fill-opacity=".22" stroke="${PAL.danger}" stroke-width="6" class="pulse"`);
+    }
+    // почки на кончиках
+    if (!A) for (const t of T.tips) { const [cx, cy] = cen(t.c); s += budAt(cx, cy, t.d, { off: pairOff(T, t.c) }); }
+    else {
+      for (const t of A.F.tips) if (A.dead.includes(t.c) || (A.kind === 'cut' && t.c === A.arg)) {
+        const [cx, cy] = cen(t.c), op = 1 - clamp(p / .3); if (op > 0) s += budAt(cx, cy, t.d, { op });
+      }
+      for (const t of T.tips) {
+        if (A.born.includes(t.c)) {
+          const chain = [t.c]; while (A.born.includes(T.hedge[chain[0]].p)) chain.unshift(T.hedge[chain[0]].p);
+          let pos = cen(T.hedge[chain[0]].p), d = T.hedge[chain[0]].a;
+          for (const c of chain) { const [a, b] = win(A, c); if (p < a) break; const k = ease(clamp((p - a) / (b - a))), P = cen(T.hedge[c].p), Q = cen(c);
+            pos = [lerp(P[0], Q[0], k), lerp(P[1], Q[1], k)]; d = T.hedge[c].a; }
+          s += budAt(pos[0], pos[1], d);
+        } else if (A.kind === 'cut' && t.c === A.arg && t.len === 0) {
+          const k = clamp((p - .72) / .28); if (k > 0) { const [cx, cy] = cen(t.c); s += budAt(cx, cy, t.d, { scale: .4 + .6 * k, op: k, off: lerp(12, pairOff(T, t.c), k) }); }
+        } else {
+          const was = A.F.tips.find(u => u.c === t.c && CW[u.d] === t.d && !(A.kind === 'cut' && t.c === A.arg));
+          const [cx, cy] = cen(t.c);
+          const o0 = pairOff(A.F, t.c), o1 = pairOff(T, t.c);
+          if (was) { const k = ease(clamp((p - .28) / .3)), a = ANG[was.d] + 90 * k, rad = a * Math.PI / 180, o = lerp(o0, o1, k);
+            s += bud(cx + Math.cos(rad) * o, cy + Math.sin(rad) * o, a); }
+          else s += budAt(cx, cy, t.d, { off: o1 });
+        }
+      }
+    }
+    // метка прибавки «+k» у побега, которому достанется рост упёршихся
+    if (fc && fc.gift && fc.gift.got > 0 && on(T, 'podpor')) {
+      const [cx, cy] = cen(fc.gift.from);
+      s += `<g transform="translate(${cx - 30},${cy - 30})"><circle r="17" fill="${PAL.amber}" stroke="#fff3dc" stroke-width="4"/><text y="7" text-anchor="middle" font-size="20" font-weight="800" fill="#fff" font-family="-apple-system,Roboto,sans-serif">+${fc.gift.got}</text></g>`;
+    }
+    // проигрыш: изгородь на грядке, иней на грядке вечером
+    if (T.lost && T.lost.bed) { const k = A ? clamp((p - .5) / .3) : 1; if (k > 0) s += cellBox(T.lost.bed, 3, `fill="${PAL.danger}" fill-opacity="${r1(.3 * k * 100) / 100}" stroke="${PAL.danger}" stroke-width="7"`); }
+    if (T.lost && T.lost.frost) for (const c of T.lost.frost) { const k = A ? clamp((p - .7) / .3) : 1; if (k > 0) s += cellBox(c, 3, `fill="none" stroke="${PAL.danger}" stroke-width="7" opacity="${k}"`); }
+    // эффект среза: вспышка и щелчок секатора
+    if (A && A.kind === 'cut' && p < .4) {
+      const [cx, cy] = cen(A.arg), k = p / .4, r = 12 + 34 * k, b = 26 * (1 - k);
+      s += `<circle cx="${cx}" cy="${cy}" r="${r1(r)}" fill="none" stroke="#fff" stroke-width="${r1(6 * (1 - k) + 1)}" opacity="${r1((1 - k) * 100) / 100}"/>`;
+      s += `<path d="M${cx - 30},${r1(cy - b)} L${cx + 30},${r1(cy + b / 3)} M${cx - 30},${r1(cy + b)} L${cx + 30},${r1(cy - b / 3)}" stroke="#eef2f4" stroke-width="6" stroke-linecap="round" opacity="${r1((1 - k * k) * 100) / 100}"/>`;
+    }
+    // вечер подходит: поле темнеет и теплеет
+    const dusk = T.t / lv.steps;
+    if (dusk > 0) s += `<rect x="-8" y="-8" width="${w * U + 16}" height="${h * U + 16}" rx="16" fill="#5a2f6e" opacity="${r1(dusk * 16) / 100}" pointer-events="none"/>`;
+    if (live && pressed) s += cellBox(pressed, 2, 'fill="#fff" fill-opacity=".35" stroke="#fff" stroke-width="4"');
+    if (live && li === 0 && hist.length === 0 && !SELFTEST) { const pl = PLANS[lv.id]; if (pl) s += hand(cellOf(pl.plan[0].split(' ').pop())); }
+    svg.innerHTML = s;
+  }
+
+  // --- верх: уровни, название, подсказка, солнышки до вечера и капли оттепели
+  function sun(state, thaw) {
+    const col = state === 'used' ? '#d6c9b5' : '#f2b632', ray = state === 'used' ? '' :
+      [0, 45, 90, 135, 180, 225, 270, 315].map(a => { const r = a * Math.PI / 180; return `M${r1(15 + Math.cos(r) * 10)},${r1(15 + Math.sin(r) * 10)} L${r1(15 + Math.cos(r) * 13.5)},${r1(15 + Math.sin(r) * 13.5)}`; }).join(' ');
+    return `<svg width="30" height="${thaw ? 40 : 30}" viewBox="0 0 30 ${thaw ? 40 : 30}">${ray ? `<path d="${ray}" stroke="${col}" stroke-width="2.4" stroke-linecap="round"/>` : ''}` +
+      `<circle cx="15" cy="15" r="${state === 'next' ? 8 : 7}" fill="${col}"${state === 'next' ? ' stroke="#c98612" stroke-width="2"' : ''}/>` +
+      (thaw ? `<path d="M15,29 C12,33 11,35 11,36.5 a4,4 0 0 0 8,0 C19,35 18,33 15,29Z" fill="${state === 'used' ? '#c9d6e2' : '#5d9bd6'}"/>` : '') + '</svg>';
+  }
+  const moon = () => '<svg width="30" height="30" viewBox="0 0 30 30"><path d="M19,5 a11,11 0 1 0 6,16 a9,9 0 1 1 -6,-16Z" fill="#6c5a8e"/><circle cx="24" cy="7" r="1.6" fill="#6c5a8e"/></svg>';
+  function header() {
+    const lv = LV[li];
+    $('levels').innerHTML = LV.map((l, i) => `<button data-i="${i}" class="${i === li ? 'cur ' : ''}${(J.levels[l.id] || {}).won ? 'won' : ''}" ${unlocked(i) ? '' : 'disabled'} aria-label="Уровень ${i + 1}">${i + 1}</button>`).join('');
+    $('title').textContent = `${li + 1}. ${lv.title}`;
+    $('hint').textContent = lv.hint;
+    const thaws = on(S, 'sgon') ? (lv.thaw || []) : [];
+    let sky = '';
+    for (let i = 1; i <= lv.steps; i++) sky += sun(i <= S.t ? 'used' : i === S.t + 1 ? 'next' : 'left', thaws.includes(i));
+    $('sky').innerHTML = sky + moon();
+    const left = Math.max(0, lv.steps - S.t);
+    $('sky').setAttribute('aria-label', `До вечера ходов: ${left}`);
+  }
+  function footer() {
+    const ended = R.over(S) && !anim, won = R.won(S), end = $('end');
+    $('controls').hidden = ended; end.hidden = !ended;
+    $('undoBtn').disabled = !hist.length || won; $('waitBtn').disabled = R.over(S);
+    if (!ended) return;
+    end.className = won ? 'win' : 'lose';
+    const n = hist.length, word = n % 10 === 1 && n % 100 !== 11 ? 'ход' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'хода' : 'ходов';
+    if (won) end.innerHTML = `<div class="why">${moon()}<span>Вечер. Грядки чистые!</span></div><div class="sub">Пройдено за ${n} ${word}.${li + 1 < LV.length ? '' : ' Это был последний уровень — спасибо, что сыграли!'}</div>` +
+      `<div class="row">${li + 1 < LV.length ? '<button class="main" data-do="next">Дальше</button>' : ''}<button data-do="restart">Ещё раз</button></div>`;
+    else end.innerHTML = `<div class="why"><span>${esc(R.why(S))}</span></div>` +
+      `<div class="row"><button class="main" data-do="undo">Отменить ход</button><button data-do="restart">Ещё раз</button></div>`;
+  }
+  function layout() {
+    const lv = LV[li], [w, h] = dims(lv), v = VB(w, h), svg = $('board');
+    const availW = $('app').clientWidth - 24;
+    const used = $('head').offsetHeight + $('foot').offsetHeight + ($('selftest').hidden ? 0 : $('selftest').offsetHeight) + 30;
+    const availH = Math.max(180, window.innerHeight - used);
+    const unit = Math.min(availW / (v.w / U), availH / (v.h / U), 150);
+    svg.setAttribute('width', Math.floor(unit * v.w / U)); svg.setAttribute('height', Math.floor(unit * v.h / U));
+  }
+  function render(p) { header(); footer(); layout(); paint(p === undefined ? 1 : p); }
+
+  // --- карточки и правила
+  function mini(kind) {
+    const box = inner => `<svg width="44" height="44" viewBox="0 0 100 100"><rect x="2" y="2" width="96" height="96" rx="16" fill="${PAL.soilA}"/>${inner}</svg>`;
+    const hed = { '0,0': { p: null, a: 'S' } }, br = c => branch(hed, c, 1, 0, 1);
+    if (kind === 'bud') return box(br('0,0') + budAt(50, 36, 'S'));
+    if (kind === 'ghost') return box(`<line x1="50" y1="0" x2="50" y2="40" stroke="${PAL.ghost}" stroke-width="6" stroke-dasharray="9 9"/>` + budAt(50, 40, 'S', { ghost: PAL.ghost }));
+    if (kind === 'cut') return box(br('0,0') + '<circle cx="50" cy="50" r="9" fill="#f1dcb0" stroke="#3f2618" stroke-width="3"/>' + budAt(50, 50, 'W', { scale: .8 }) + budAt(50, 50, 'E', { scale: .8 }));
+    if (kind === 'danger') return `<svg width="44" height="44" viewBox="0 0 100 100"><rect x="7" y="7" width="86" height="86" rx="13" fill="${PAL.bed}" stroke="${PAL.rim}" stroke-width="5"/>${veg(0, 34, 38, 1)}${veg(1, 66, 66, 1)}<rect x="4" y="4" width="92" height="92" rx="14" fill="none" stroke="${PAL.danger}" stroke-width="7"/></svg>`;
+    if (kind === 'frost1') return box(frostAt(50, 50, 1, 1));
+    if (kind === 'frost2') return box(frostAt(50, 50, 2, 1));
+    if (kind === 'sweep') return `<svg width="44" height="44" viewBox="0 0 100 100"><rect x="2" y="2" width="96" height="96" rx="16" fill="${PAL.soilA}"/><g transform="translate(14,50)"><path d="M-9,-14 L7,0 L-9,14" fill="none" stroke="#5f86b0" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M-9,-14 L7,0 L-9,14" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></g><g transform="translate(86,50) rotate(180)"><path d="M-9,-14 L7,0 L-9,14" fill="none" stroke="#5f86b0" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><path d="M-9,-14 L7,0 L-9,14" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`;
+    if (kind === 'turn') return box(br('0,0') + budAt(50, 50, 'S') + turnArc('0,0', 'S', PAL.amber));
+    if (kind === 'amber') return box(`<line x1="50" y1="0" x2="50" y2="50" stroke="${PAL.amber}" stroke-width="6" stroke-dasharray="9 9"/>` + budAt(50, 50, 'S', { ghost: PAL.amber }) + `<g transform="translate(26,26)"><circle r="17" fill="${PAL.amber}" stroke="#fff3dc" stroke-width="4"/><text y="7" text-anchor="middle" font-size="20" font-weight="800" fill="#fff" font-family="sans-serif">+1</text></g>`);
+    if (kind === 'sun') return `<svg width="44" height="44" viewBox="-7 -7 44 44">${sun('next', false).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg>`;
+    if (kind === 'thaw') return `<svg width="44" height="44" viewBox="-7 -2 44 44">${sun('left', true).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg>`;
+    return '';
+  }
+  function closeOverlay() { const o = $('overlay'); o.hidden = true; o.innerHTML = ''; o.className = ''; }
+  function showCard(ids) {
+    const o = $('overlay');
+    o.className = 'veil'; o.hidden = false;
+    o.innerHTML = `<div class="sheet" role="dialog">` + ids.map(id => { const c = CARDS[id] || { title: mech(id).name, items: [['', mech(id).rule]] };
+      return `<div class="kick">${li === 0 && id === R.MECHANICS[0].id ? 'Правило' : 'Новое правило'}</div><h3>${esc(c.title)}</h3><ul>` +
+        c.items.map(([k, t]) => `<li>${mini(k)}<span>${esc(t)}</span></li>`).join('') + '</ul>'; }).join('') +
+      `<button class="ok" data-do="ok">Понятно</button></div>`;
+    ids.forEach(id => cardsSeen.add(id));
+  }
+  function showRules() {
+    rec().rules_opened += 1; note('rules');
+    const o = $('overlay'), ids = [R.MECHANICS[0].id].concat(LV[li].uses).filter(m => !FORCED.includes(m));
+    o.className = 'veil'; o.hidden = false;
+    const legend = [['bud', 'почка — куда побег растёт'], ['ghost', 'бледная почка — куда вырастет, если ждать'], ['danger', 'красная рамка — грядка в опасности'], ['sun', 'солнышки — ходы до вечера']]
+      .concat(on(S, 'sgon') ? [['frost1', 'иней в 1 слой'], ['frost2', 'иней в 2 слоя'], ['sweep', 'сюда можно смести иней'], ['thaw', 'капля — после этого хода оттепель']] : [])
+      .concat(on(S, 'podpor') ? [['amber', 'янтарная почка и «+1» — прибавка подпора']] : []);
+    o.innerHTML = `<div class="sheet" role="dialog"><h3>${esc(R.NAME)}: правила</h3>` + ids.map(m => `<p><b>${esc(mech(m).name)}</b>${esc(mech(m).rule)}</p>`).join('') +
+      `<h4>Что на поле</h4><ul>${legend.map(([k, t]) => `<li>${mini(k)}<span>${esc(t)}</span></li>`).join('')}</ul><button class="ok" data-do="ok">Играть</button></div>`;
+  }
+
+  // --- касания поля
+  const board = $('board');
+  function cellFromEvent(e) {
+    const lv = LV[li], [w, h] = dims(lv), v = VB(w, h), r = board.getBoundingClientRect();
+    const ux = v.x + (e.clientX - r.left) / r.width * v.w, uy = v.y + (e.clientY - r.top) / r.height * v.h;
+    const x = Math.floor(ux / U), y = Math.floor(uy / U);
+    return x >= 0 && y >= 0 && x < w && y < h ? [x, y] : null;
+  }
+  board.addEventListener('pointerdown', e => {
+    if (anim) finishAnim();
+    const c = cellFromEvent(e); if (!c || !moveAt(c[0], c[1])) return;
+    pressed = K(c[0], c[1]); paint(1);
+  });
+  const unpress = () => { if (pressed) { pressed = null; if (!anim) paint(1); } };
+  board.addEventListener('pointerup', unpress); board.addEventListener('pointerleave', unpress); board.addEventListener('pointercancel', unpress);
+  board.addEventListener('click', e => { const c = cellFromEvent(e); pressed = null; if (c) tapCell(c[0], c[1]); });
+  board.addEventListener('mousemove', e => { const c = cellFromEvent(e); board.style.cursor = c && !anim && moveAt(c[0], c[1]) ? 'pointer' : 'default'; });
 
   // --- кнопки и клавиши
   $('levels').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !b.disabled) open(+b.dataset.i); });
   $('end').addEventListener('click', e => { const d = (e.target.closest('button') || {}).dataset; if (!d) return;
-    if (d.do === 'next') open(li + 1); if (d.do === 'undo') undo(); if (d.do === 'restart') restart(); });
-  $('undo').addEventListener('click', undo); $('restart').addEventListener('click', restart);
-  $('rules').addEventListener('click', () => { const box = $('rulesbox'); box.hidden = !box.hidden;
-    if (!box.hidden) { rec().rules_opened += 1; note('rules');
-      box.innerHTML = [R.MECHANICS[0].id].concat(LV[li].uses).filter(m => !FORCED.includes(m)).map(m => `<p><b>${esc(mech(m).name)}</b>${esc(mech(m).rule)}</p>`).join(''); } });
+    if (d.do === 'next') open(li + 1); if (d.do === 'undo') input(undo); if (d.do === 'restart') input(restart); });
+  $('waitBtn').addEventListener('click', pressWait);
+  $('undoBtn').addEventListener('click', () => input(undo));
+  $('restartBtn').addEventListener('click', () => input(restart));
+  $('rulesBtn').addEventListener('click', showRules);
+  $('overlay').addEventListener('click', e => { if (e.target === $('overlay') || (e.target.closest('button') || {}).dataset?.do === 'ok') closeOverlay(); });
   $('tester').value = J.tester; $('tester').addEventListener('input', e => { J.tester = e.target.value; store.set(J); });
   $('copy').addEventListener('click', () => { note('copy'); const text = JSON.stringify(J), dump = $('dump'); dump.value = text; dump.hidden = false; dump.select();
     const done = ok => { $('hostmsg').textContent = ok ? 'Журнал скопирован.' : 'Скопируйте журнал из поля ниже.'; };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => done(true), () => done(false)); else done(false); });
-  $('unlock').addEventListener('click', () => { openAll = true; draw(); });
+  $('unlock').addEventListener('click', () => { openAll = true; render(); });
   $('wipe').addEventListener('click', () => { if (!wipeArmed) { wipeArmed = true; $('hostmsg').textContent = 'Нажмите ещё раз — журнал и пройденные уровни сотрутся.'; return; }
     wipeArmed = false; J = blank(); store.set(J); $('tester').value = ''; $('dump').hidden = true; $('hostmsg').textContent = 'Журнал стёрт.'; S = null; open(0); });
-  const KEYS = { ArrowUp: 'вверх', ArrowDown: 'вниз', ArrowLeft: 'влево', ArrowRight: 'вправо' };
   document.addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey) return;
-    if (KEYS[e.key] && act(KEYS[e.key])) e.preventDefault(); else if (e.key === 'z' || e.key === 'я') undo(); else if (e.key === 'r' || e.key === 'к') restart(); });
-  window.addEventListener('resize', draw);
+    if (e.key === ' ' && !$('overlay').hidden) return;
+    if (e.key === ' ' || e.key === 'w' || e.key === 'ц') { if (pressWait()) e.preventDefault(); }
+    else if (e.key === 'z' || e.key === 'я') input(undo); else if (e.key === 'r' || e.key === 'к') input(restart); });
+  window.addEventListener('resize', () => { if (!anim) render(); });
 
-  // --- хук для проверки в браузере (этап 4): боты играют через ту же страницу, что и человек
+  // --- хук для проверки в браузере: боты играют через ту же страницу, что и человек
   window.GAME = {
-    rules: R, level: () => li, state: () => S, view: () => R.view(S, sel), names: () => R.legal(S).map(nameOf), journal: () => J,
-    open, act, undo, restart,
-    tap(x, y) { const v = R.view(S, sel), it = v.items.filter(i => i.x === x && i.y === y && (i.move !== undefined || i.select !== undefined)).pop(); return it ? tap(it) : false; },
-    play(i, names) { openAll = true; open(i); for (const n of names) if (!act(n)) break; return { won: R.won(S), over: R.over(S), moves: hist.length }; },
+    rules: R, level: () => li, state: () => S, view: () => R.view(S), names: () => R.legal(S).map(nameOf), journal: () => J,
+    open, act: (m, d) => input(() => act(m, d)), undo: () => input(undo), restart: () => input(restart),
+    tap(x, y) { return tapCell(x, y); }, wait: pressWait, animating: () => !!anim,
+    play(i, names) { openAll = true; open(i); for (const n of names) if (!(n === 'ждать' ? pressWait() : n.includes(' ') ? tapByName(n) : act(n))) break; return { won: R.won(S), over: R.over(S), moves: hist.length }; },
   };
+  function tapByName(n) { const [x, y] = XY(cellOf(n.split(' ').pop())); return tapCell(x, y); }
 
   document.title = `${R.NAME} — ${R.QUESTION}`;
-  $('name').textContent = R.NAME;
   $('question').textContent = 'Вопрос прототипа: ' + R.QUESTION + (FORCED.length ? ' · Выключено: ' + FORCED.map(m => (mech(m) || { name: m }).name).join(', ') : '');
+
+  // --- самопроверка: план каждого уровня — касаниями клеток и кнопкой «Ждать», как у человека
+  if (SELFTEST) {
+    openAll = true;
+    const lines = []; let ok = 0;
+    LV.forEach((lv, i) => {
+      open(i);
+      let idle = 0;                                     // касания, которые не ход, ничего не меняют
+      const [w, h] = dims(lv);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!moveAt(x, y)) { const before = S; if (tapCell(x, y) || S !== before) idle = -1e9; else idle++; }
+      const pl = PLANS[lv.id]; let played = 0;
+      for (const n of pl.plan) { if (!(n === 'ждать' ? pressWait() : tapByName(n))) break; played++; }
+      finishAnim();
+      const good = R.won(S) && played === pl.plan.length && idle >= 0;
+      if (good) ok++;
+      lines.push(`${good ? 'OK  ' : 'FAIL'} ${i + 1}. ${lv.id}: ${R.won(S) ? 'победа' : R.why(S)} за ${hist.length} (par ${pl.par}); пустых касаний без эффекта: ${idle < 0 ? 'ОШИБКА' : idle}`);
+    });
+    document.title = `SELFTEST ${ok}/${LV.length}`;
+    const el = $('selftest'); el.hidden = false; el.textContent = document.title + '\n' + lines.join('\n');
+    open(0);
+    return;
+  }
+
+  // --- старт
   const want = +q.get('level') - 1;
   open(want >= 0 && want < LV.length && unlocked(want) ? want : Math.max(0, LV.findIndex((l, i) => unlocked(i) && !(J.levels[l.id] || {}).won)));
+  if (q.get('moves')) { for (const n of q.get('moves').split(',')) if (!(n === 'ждать' ? pressWait() : tapByName(n.trim()))) break; finishAnim(); }
 })();
 </script>
 </body>
