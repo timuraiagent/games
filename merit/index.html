@@ -1,0 +1,627 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#f8faf9">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='38' r='18' fill='%23dce7eb' stroke='%235b7f90' stroke-width='3'/%3E%3Cpath d='M22 6h8l4 18-10 4zm12 0h8l-2 22-10-4z' fill='%235b7f90'/%3E%3C/svg%3E">
+<title>Заслуга в расход — увидит ли игрокиня 30–50 в каждом клике выбор «медаль — в дверь или в себя» и останется ли играть после первого тупика, раз ход не отменяется?</title>
+<!--
+Заслуга в расход · прототип (этап 7.2). Один файл, без библиотек и сети.
+Логика правил — mechanics/merit/skeleton.js и levels.js, вставленные дословно (блоки 1–2); обёртка хука window.MERIT — блок 3.
+Спрайты — prototypes/merit/assets.svg (сетка 128×128), встроен сборкой в data-URL, чтобы файл открывался откуда угодно.
+Вид — по mechanics/merit/reference.html. Отмены хода игроку нет (спека): тупик показывает экран проигрыша, после него игра продолжает с положения на ход назад.
+-->
+<style>
+html,body{margin:0;height:100%;background:#f5f7f6;overflow:hidden;-webkit-text-size-adjust:100%}
+#game{position:fixed;inset:0;display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;cursor:default}
+#journal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(48,67,76,.42);padding:16px;font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#30434c;z-index:5}
+#journal.show{display:flex}
+#journal .box{background:#fff;border-radius:14px;max-width:520px;width:100%;max-height:86vh;display:flex;flex-direction:column;box-shadow:0 12px 40px rgba(48,67,76,.25);overflow:hidden}
+#journal h2{font:normal 20px Georgia,'Times New Roman',serif;margin:16px 20px 8px}
+#journal pre{margin:0 20px 8px;white-space:pre-wrap;word-break:break-word;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow:auto;flex:1;color:#30434c}
+#journal .btns{display:flex;gap:10px;padding:12px 20px 18px;flex-wrap:wrap}
+#journal button{font:14px -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:10px 16px;border-radius:9px;border:1px solid #5b7f90;background:#fff;color:#30434c;cursor:pointer}
+#journal button.primary{background:#30434c;color:#fff;border-color:#30434c}
+.probe{position:fixed;left:-9999px;width:0;height:0;visibility:hidden}
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Заслуга в расход — башня: дела, медали, двери и стражи"></canvas>
+<div id="journal" role="dialog" aria-modal="true" aria-label="Журнал плейтеста"><div class="box"><h2>Журнал плейтеста</h2><pre id="jtext"></pre><div class="btns"><button id="jcopy" class="primary">Скопировать</button><button id="jclear">Очистить журнал</button><button id="jclose">Закрыть</button></div></div></div>
+<div class="probe" id="pt" style="height:env(safe-area-inset-top)"></div><div class="probe" id="pb" style="height:env(safe-area-inset-bottom)"></div>
+<script>
+// ---------- 1. Скелет правил: mechanics/merit/skeleton.js дословно (module.exports → window.__MERIT_SKEL) ----------
+(function () { const module = { exports: {} };
+// Скелет «Заслуга в расход» (этап 3; карточка — mechanics/merit/sketch.md). Правила без экрана, без зависимостей, без случайности.
+// Башня из этажей; на каждом — дела, ниша (не везде), дверь или страж; над последним этажом — вершина. Ход = один клик:
+// дело → +1 медаль; ниша → открыть (дела спрятаны за дверью этажом ниже); «вложиться» → 1 медаль → +1 сила (потолок 5);
+// дверь: «заплатить» (−c медалей) или «выбить» (сила ≥ c+1, −c+1 силы, медали остаются в кошеле);
+// страж: «пройти» — только при силе ≥ число стража + медали в кошеле (потратил медаль — планка упала, нажил — поднялась);
+// проход ничего не сжигает.
+// Резолвленный этаж башня сама уносит наверх; между кликами ничего не тикает; медали и сила не возвращаются; вниз хода нет.
+// Тупик — нечем резолвить этаж и нечем вложиться — конец забега (рестарт уровня вне скелета).
+// Счёт игры = высота (номер этажа, где стоишь) × оставшаяся сила; на вершине высота = число этажей.
+
+const CAP = 5;                                                        // потолок силы
+// Уровни — данными, по одному на ситуацию карточки. Этаж: door (цена) или guard (число на страже), deeds — дела на этаже,
+// niche — дела в нише за дверью (спрятаны; клик открывает). Первый — вводный (intro: true).
+// Уровень 2 — без стражей и ниш: двери 1, 3, 1; медалей 8 = все платы + 3 (карточка: «на обе платы + 3»); третья дверь — та же цена 1.
+const levels = [
+  { id: 'вложение', intro: true,
+    floors: [{ door: 1, deeds: 3 }, { door: 1, deeds: 1 }, { door: 1, deeds: 1 }, { guard: 2, deeds: 1 }] },
+  { id: 'цена выбивания',
+    floors: [{ door: 1, deeds: 3 }, { door: 3, deeds: 2 }, { door: 1, deeds: 3 }] },
+  { id: 'ниша за дверью',
+    floors: [{ door: 1, deeds: 2 }, { door: 2, deeds: 1 }, { door: 1, deeds: 0, niche: 3 }, { guard: 3, deeds: 2 }, { door: 2, deeds: 0 }] },
+];
+
+const at = S => S.lv.floors[S.f];
+// Состояние: f — этаж, m — медали, s — сила, d — оставшиеся дела на этаже (с открытыми из ниши), n — ниша (0 нет, 1 закрыта, 2 открыта).
+function init(lv) { return { lv, f: 0, m: 0, s: 0, d: lv.floors[0].deeds, n: lv.floors[0].niche ? 1 : 0, won: false }; }
+const won = S => S.won;
+
+// Порядок ходов — порядок кнопок на экране: дела и ниша на этаже, «вложиться», дверь (заплатить, выбить), страж.
+function legal(S) {
+  if (S.won) return []; const fl = at(S), out = [];
+  if (S.d > 0) out.push('дело');
+  if (S.n === 1) out.push('ниша');
+  if (S.m > 0 && S.s < CAP) out.push('вложиться');
+  if (fl.door) { if (S.m >= fl.door) out.push('заплатить'); if (S.s >= fl.door + 1) out.push('выбить'); }
+  else if (S.s >= fl.guard + S.m) out.push('пройти');                    // планка стража = его число + медали в кошеле
+  return out;
+}
+const over = S => S.won || legal(S).length === 0;                    // пустой список при живой партии — тупик
+
+// Ход игрока и такт мира: клик; резолвленный этаж сам уносит наверх, за последним — вершина. Старое состояние не меняется.
+function apply(S, mv) {
+  const N = { ...S }, fl = at(S);
+  if (mv === 'дело') { N.d--; N.m++; return N; }
+  if (mv === 'ниша') { N.n = 2; N.d += fl.niche; return N; }
+  if (mv === 'вложиться') { N.m--; N.s++; return N; }
+  if (mv === 'заплатить') N.m -= fl.door; else if (mv === 'выбить') N.s -= fl.door + 1;   // «пройти» — только вверх
+  if (S.f + 1 >= S.lv.floors.length) return { ...N, won: true };
+  const up = S.lv.floors[S.f + 1]; return { ...N, f: S.f + 1, d: up.deeds, n: up.niche ? 1 : 0 };
+}
+
+const key = S => [S.f, S.m, S.s, S.d, S.n].join('|');
+const score = S => S.f + 1;                                              // «Ближе к цели» (карточка): номер этажа, на котором стоишь; растёт к вершине
+const height = S => S.f + 1;                                             // высота = номер этажа; на вершине = число этажей
+const gameScore = S => height(S) * S.s;                                  // счёт игры (карточка): высота × оставшаяся сила
+
+// Текстовая картинка: башня (вершина сверху), твой этаж отмечен; на нём — что можно сделать сейчас; последняя строка — легенда.
+const LEGEND = 'легенда: ▶ — твой этаж (клики — только по нему); ✚ — доброе дело (клик: +1 медаль); ниша — закрытый отдел с делами (клик «ниша»: открыть, дальше каждое дело — отдельный клик); дверь c — «заплатить» c медалей (медали сгорают) или «выбить» (нужна сила ≥ c+1, сгорает c+1 силы, медали остаются); страж g — «пройти» только при сила ≥ g + медали в кошеле (планка = число стража + медали: потратил медаль — упала, нажил — поднялась; проход ничего не сжигает); «вложиться» — 1 медаль → +1 сила (потолок 5); после двери или стража башня сама уносит на следующий этаж; счёт = высота (номер этажа) × сила';
+const obst = fl => (fl.door ? `дверь ${fl.door}` : `страж ${fl.guard}`);
+const bar = (n, ch) => `${ch.repeat(Math.max(0, n)) || 'нет'} (${n})`;
+const deeds = n => '✚'.repeat(Math.max(0, n)) || '—';
+// Что видно на текущем этаже: можно ли сейчас каждый клик и чего не хватает.
+function hint(S) {
+  const fl = at(S); if (!fl.door) return `планка ${fl.guard}+${S.m}=${fl.guard + S.m}, твоя сила ${S.s} — ${S.s >= fl.guard + S.m ? 'можно пройти' : 'не пройти'}`;
+  return `заплатить: надо ${fl.door}, есть ${S.m} — ${S.m >= fl.door ? 'можно' : 'не хватает'}; выбить: надо силы ${fl.door + 1}, твоя ${S.s} — ${S.s >= fl.door + 1 ? 'можно' : 'не хватает'}`;
+}
+function render(S) {
+  const F = S.lv.floors.length, rows = S.lv.floors.map((fl, i) => {
+    const cur = i === S.f, d = cur ? S.d : i < S.f ? 0 : fl.deeds;        // пройденный этаж — без дел: их уже не кликнуть
+    const niche = fl.niche && i >= S.f ? `  ниша: ${cur && S.n === 2 ? '◻ (открыта)' : '? (закрыта)'}` : '';
+    const tail = i < S.f ? `  ${fl.door ? 'открыта' : 'пройден'}` : cur ? `  ${hint(S)}` : '';
+    return `${String(i + 1).padStart(2)} ${cur ? '▶' : ' '} ${obst(fl)}  дела: ${deeds(d)}${niche}${tail}`;
+  }).reverse();
+  return [`    ▲ вершина (${F}-й этаж)`, ...rows,
+    `этаж ${height(S)} из ${F}   медали: ${bar(S.m, '●')}   сила: ${bar(S.s, '▮')} из ${CAP}   счёт = высота × сила = ${height(S)} × ${S.s} = ${gameScore(S)}`,
+    `можно сейчас: ${legal(S).join(', ') || 'ничего — тупик'}`, LEGEND].join('\n');
+}
+
+module.exports = {
+  levels, init, legal, apply, won, over, key, render, score,
+  moveName: m => m,                                                  // «заплатить», «дело» уже читаются человеком
+  // Главный параметр карточки — дефицит медалей: сколько дел лежит на первом этаже (остальные дела и цены те же).
+  PARAM: { name: 'дела на первом этаже', get: lv => lv.floors[0].deeds,
+    set: (lv, v) => ({ ...lv, floors: [{ ...lv.floors[0], deeds: v }, ...lv.floors.slice(1)] }) },
+  // Элементы роста из карточки, уже работающие в правилах; strip возвращает тот же уровень без элемента
+  // (страж снимается вместе со своим этажом: при числе 0 планка всё равно равна медалям в кошеле — это не «без стража»).
+  ELEMENTS: [
+    { name: 'страж-порог', strip: lv => ({ ...lv, floors: lv.floors.filter(fl => !fl.guard) }) },
+    { name: 'ниша за дверью', strip: lv => ({ ...lv, floors: lv.floors.map(fl => (fl.niche ? { ...fl, niche: 0 } : fl)) }) },
+  ],
+};
+window.__MERIT_SKEL = module.exports;
+})();
+
+// ---------- 2. Дополнительные уровни: mechanics/merit/levels.js дословно (module.exports → window.__MERIT_EXTRA) ----------
+(function () { const module = { exports: {} };
+// Дополнительные уровни «Заслуга в расход» (этап 6) — сверх трёх из skeleton.js; тот же вид данных, та же логика.
+// Проверяет ведущий: node pipeline2/tools/skeleton_check.js merit --levels mechanics/merit/levels.js → levels.json.
+// Числа уровней — в levels.json; в spec.md эти уровни перечислены идеями. По одной новой идее на уровень.
+module.exports = [
+  // 4. «Экзамен»: страж, а над ним дорогая дверь. Дешёвую дверь заплатить, а не выбивать (выбивание сожжёт силу,
+  //    и до двери наверху не хватит); на вершине нужна полная сила. Медалей ровно на дверь и на силу 5.
+  { id: 'экзамен',
+    floors: [{ door: 1, deeds: 3 }, { guard: 3, deeds: 1 }, { door: 4, deeds: 2 }] },
+
+  // 5. «Потолок силы»: страж на максимуме — пройти можно только с силой 5 и пустым кошельком. Дело на его этаже
+  //    нельзя оставить в кошеле (вложить вторую медаль нельзя — потолок), поэтому каждое дело вкладывают сразу же.
+  { id: 'потолок силы',
+    floors: [{ door: 2, deeds: 5 }, { guard: 5, deeds: 2 }, { door: 1, deeds: 1 }] },
+
+  // 6. «Не выбить»: дверь, которую силой не взять, — только пять медалей; стражу ниже оставить силу.
+  { id: 'не выбить',
+    floors: [{ door: 1, deeds: 3 }, { guard: 2, deeds: 1 }, { door: 5, deeds: 5 }] },
+
+  // 7. «Дорогая дверь перед стражей»: выбить её — сжечь четыре силы, а стражу нужно всё; платите и вкладывайте ровно.
+  { id: 'дорогая дверь перед стражей',
+    floors: [{ door: 3, deeds: 5 }, { guard: 4, deeds: 2 }, { door: 1, deeds: 2 }] },
+
+  // 8. «Два стража»: между ними дверь без дел — медаль для неё пронесли через нижнего стража (его планка выросла)
+  //    или выбили дверь силой, которой не хватит верхнему. Бюджет силы на два порога.
+  { id: 'два стража',
+    floors: [{ door: 1, deeds: 4 }, { guard: 2, deeds: 1 }, { door: 1, deeds: 0 }, { guard: 3, deeds: 1 }, { door: 1, deeds: 2 }] },
+
+  // 9. «Ниша за дорогой дверью»: дверь окупается нишей над ней; перед стражем всё из ниши вкладывают.
+  { id: 'ниша за дорогой дверью',
+    floors: [{ door: 3, deeds: 4 }, { door: 1, deeds: 0, niche: 4 }, { guard: 4, deeds: 1 }, { door: 2, deeds: 2 }] },
+
+  // 10. «Выпускной»: семь этажей, всё вместе — ниша, два стража, дорогая дверь наверху; окна в три этажа хватает.
+  { id: 'выпускной',
+    floors: [{ door: 1, deeds: 3 }, { door: 2, deeds: 1 }, { guard: 2, deeds: 2 }, { door: 1, deeds: 0, niche: 3 },
+      { guard: 3, deeds: 1 }, { door: 2, deeds: 1 }, { door: 4, deeds: 1 }] },
+];
+window.__MERIT_EXTRA = module.exports;
+})();
+
+// ---------- 3. Игра: обёртка хука window.MERIT (логика без экрана) + экран на canvas ----------
+(function () {
+'use strict';
+const SKEL = window.__MERIT_SKEL, EXTRA = window.__MERIT_EXTRA;
+const { init, legal, apply, moveName } = SKEL;
+const LEVELS = [...SKEL.levels, ...EXTRA];                 // 1–3 — из skeleton.js, 4–10 — из levels.js, по порядку
+const CAP = 5;                                             // потолок силы (CAP скелета; скелет её не экспортирует)
+const REPORT = [
+  {"id": "вложение", "par": 11, "plan": ["дело", "дело", "дело", "вложиться", "вложиться", "заплатить", "дело", "заплатить", "дело", "заплатить", "пройти"], "intro": true},
+  {"id": "цена выбивания", "par": 8, "plan": ["дело", "дело", "дело", "заплатить", "дело", "дело", "заплатить", "заплатить"], "intro": false},
+  {"id": "ниша за дверью", "par": 16, "plan": ["дело", "дело", "заплатить", "дело", "заплатить", "ниша", "дело", "дело", "дело", "вложиться", "вложиться", "заплатить", "дело", "вложиться", "пройти", "выбить"], "intro": false},
+  {"id": "экзамен", "par": 14, "plan": ["дело", "дело", "дело", "вложиться", "вложиться", "заплатить", "дело", "вложиться", "пройти", "дело", "дело", "вложиться", "вложиться", "выбить"], "intro": false},
+  {"id": "потолок силы", "par": 15, "plan": ["дело", "дело", "дело", "дело", "дело", "вложиться", "вложиться", "вложиться", "заплатить", "дело", "дело", "вложиться", "вложиться", "пройти", "выбить"], "intro": false},
+  {"id": "не выбить", "par": 13, "plan": ["дело", "дело", "дело", "вложиться", "вложиться", "заплатить", "пройти", "дело", "дело", "дело", "дело", "дело", "заплатить"], "intro": false},
+  {"id": "дорогая дверь перед стражей", "par": 14, "plan": ["дело", "дело", "дело", "дело", "дело", "вложиться", "вложиться", "заплатить", "дело", "дело", "вложиться", "вложиться", "пройти", "выбить"], "intro": false},
+  {"id": "два стража", "par": 13, "plan": ["дело", "дело", "дело", "дело", "вложиться", "вложиться", "вложиться", "заплатить", "дело", "пройти", "заплатить", "пройти", "выбить"], "intro": false},
+  {"id": "ниша за дорогой дверью", "par": 17, "plan": ["дело", "дело", "дело", "дело", "вложиться", "заплатить", "ниша", "дело", "дело", "дело", "дело", "вложиться", "вложиться", "вложиться", "заплатить", "пройти", "выбить"], "intro": false},
+  {"id": "выпускной", "par": 24, "plan": ["дело", "дело", "дело", "вложиться", "заплатить", "дело", "заплатить", "дело", "дело", "вложиться", "вложиться", "пройти", "ниша", "дело", "дело", "дело", "вложиться", "вложиться", "заплатить", "дело", "пройти", "дело", "заплатить", "выбить"], "intro": false}
+];                             // par и планы ботов: skeleton.json + levels.json, в порядке LEVELS
+const ATLAS_SVG = "\u003c?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\u003csvg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\" role=\"img\" aria-labelledby=\"atlas-title atlas-desc\">\n\u003c!--\nЗаслуга в расход · atlas v1 · 512×512 px · 4×4 cells of 128×128 px.\nCoordinates: top-left origin; rectangles include transparent padding; no baked-in text/numbers.\ndeed-ready       x=  0 y=  0 w=128 h=128 (symbol: s-deed-ready)\ndeed-taken       x=128 y=  0 w=128 h=128 (symbol: s-deed-taken)\nmedal            x=256 y=  0 w=128 h=128 (symbol: s-medal)\ninvest           x=384 y=  0 w=128 h=128 (symbol: s-invest)\ndoor-closed      x=  0 y=128 w=128 h=128 (symbol: s-door-closed)\ndoor-paid        x=128 y=128 w=128 h=128 (symbol: s-door-paid)\ndoor-breached    x=256 y=128 w=128 h=128 (symbol: s-door-breached)\nguard            x=384 y=128 w=128 h=128 (symbol: s-guard)\nniche-closed     x=  0 y=256 w=128 h=128 (symbol: s-niche-closed)\nniche-open       x=128 y=256 w=128 h=128 (symbol: s-niche-open)\npower-full       x=256 y=256 w=128 h=128 (symbol: s-power-full)\npower-empty      x=384 y=256 w=128 h=128 (symbol: s-power-empty)\nfloor-current    x=  0 y=384 w=128 h=128 (symbol: s-floor-current)\nfloor-past       x=128 y=384 w=128 h=128 (symbol: s-floor-past)\nsummit           x=256 y=384 w=128 h=128 (symbol: s-summit)\nblocked          x=384 y=384 w=128 h=128 (symbol: s-blocked)\n\nStates: deed-ready / deed-taken = available / already taken (unavailable).\ndoor-paid = opened by payment; door-breached = opened by force.\nniche-open depicts the opened compartment; draw each remaining deed separately.\nDoor price, guard base, medal count and live threshold are dynamic overlays, not sprite data.\nDoor badge overlay anchor: (64,51); guard badge overlay anchor: (64,89), local cell coordinates.\nScale uniformly. Suggested overlay text: 16px, centered, baseline middle, #30434c.\nPower: repeat power-full and power-empty to make exactly FIVE cells.\nColor contract: #a96826 / #f8eddb only mean an unmet requirement at current resources.\nMedals are silver-blue, never gold. No win/loss colors; victory uses summit + text.\nAll cells have transparent backgrounds; optional non-exported grid is below (display=none).\nGrounding: mechanics/merit/{spec.md,sketch.md,skeleton.js,plans.md}.\n-->\n\u003ctitle id=\"atlas-title\">Заслуга в расход — лист спрайтов\u003c/title>\u003cdesc id=\"atlas-desc\">Шестнадцать векторных спрайтов в сетке 128 на 128. Координаты и правила использования — в начальном комментарии.\u003c/desc>\n\u003cdefs>\u003csymbol id=\"s-deed-ready\" viewBox=\"0 0 128 128\">\u003cpath d=\"M35 20h45l16 17v66H35z\" fill=\"#f9fbfb\" stroke=\"#5b7f90\" stroke-width=\"3\"/>\u003cpath d=\"M80 20v18h16\" fill=\"#dce7eb\" stroke=\"#5b7f90\" stroke-width=\"2\"/>\u003cpath d=\"M65 47v32m-16-16h32\" fill=\"none\" stroke=\"#5b7f90\" stroke-width=\"7\"/>\u003cpath d=\"M48 91h31\" stroke=\"#b9c7cc\" stroke-width=\"3\"/>\u003c/symbol>\n\u003csymbol id=\"s-deed-taken\" viewBox=\"0 0 128 128\">\u003cpath d=\"M35 20h45l16 17v66H35z\" fill=\"none\" stroke=\"#b9c7cc\" stroke-width=\"2\" stroke-dasharray=\"5 5\"/>\u003cpath d=\"m48 65 12 12 23-27\" fill=\"none\" stroke=\"#64757d\" stroke-width=\"4\"/>\u003c/symbol>\n\u003csymbol id=\"s-medal\" viewBox=\"0 0 128 128\">\u003cpath d=\"M44 14h17l6 33-20 7zm23 0h17l-3 40-20-7z\" fill=\"#5b7f90\"/>\u003ccircle cx=\"64\" cy=\"77\" r=\"31\" fill=\"#dce7eb\" stroke=\"#5b7f90\" stroke-width=\"3\"/>\u003ccircle cx=\"64\" cy=\"77\" r=\"23\" fill=\"#f9fbfb\" stroke=\"#b9c7cc\" stroke-width=\"2\"/>\u003cpath d=\"M52 77h24M64 65v24\" stroke=\"#5b7f90\" stroke-width=\"3\"/>\u003c/symbol>\n\u003csymbol id=\"s-invest\" viewBox=\"0 0 128 128\">\u003ccircle cx=\"34\" cy=\"38\" r=\"20\" fill=\"#dce7eb\" stroke=\"#5b7f90\" stroke-width=\"3\"/>\u003cpath d=\"M25 38h18M34 29v18m19 34h33m-10-10 10 10-10 10\" fill=\"none\" stroke=\"#5b7f90\" stroke-width=\"3\"/>\u003crect x=\"91\" y=\"42\" width=\"20\" height=\"53\" rx=\"5\" fill=\"#5b7f90\"/>\u003crect x=\"91\" y=\"24\" width=\"20\" height=\"12\" rx=\"3\" fill=\"none\" stroke=\"#b9c7cc\" stroke-width=\"2\"/>\u003c/symbol>\n\u003csymbol id=\"s-door-closed\" viewBox=\"0 0 128 128\">\u003cpath d=\"M20 112V49a44 44 0 0 1 88 0v63\" fill=\"#dce7eb\" stroke=\"#b9c7cc\" stroke-width=\"3\"/>\u003cpath d=\"M32 111V50a32 32 0 0 1 64 0v61z\" fill=\"#5b7f90\"/>\u003cpath d=\"M40 101V52a24 24 0 0 1 48 0v49z\" fill=\"none\" stroke=\"#adc1ca\" stroke-width=\"2\"/>\u003crect x=\"49\" y=\"39\" width=\"30\" height=\"23\" rx=\"4\" fill=\"#f9fbfb\"/>\u003ccircle cx=\"83\" cy=\"79\" r=\"3\" fill=\"#f9fbfb\"/>\u003c/symbol>\n\u003csymbol id=\"s-door-paid\" viewBox=\"0 0 128 128\">\u003cpath d=\"M20 112V49a44 44 0 0 1 88 0v63\" fill=\"#dce7eb\" stroke=\"#b9c7cc\" stroke-width=\"3\"/>\u003cpath d=\"M32 111V50a32 32 0 0 1 64 0v61\" fill=\"#f9fbfb\" stroke=\"#5b7f90\" stroke-width=\"2\"/>\u003cpath d=\"m34 44 37-17v73l-37 11z\" fill=\"#5b7f90\"/>\u003cpath d=\"M43 52v40\" stroke=\"#adc1ca\" stroke-width=\"2\"/>\u003ccircle cx=\"63\" cy=\"73\" r=\"3\" fill=\"#f9fbfb\"/>\u003c/symbol>\n\u003csymbol id=\"s-door-breached\" viewBox=\"0 0 128 128\">\u003cpath d=\"M20 112V49a44 44 0 0 1 88 0v63\" fill=\"#dce7eb\" stroke=\"#b9c7cc\" stroke-width=\"3\"/>\u003cpath d=\"M32 111V50a32 32 0 0 1 64 0v61\" fill=\"#f9fbfb\"/>\u003cpath d=\"M32 52q0-32 32-32l-8 26 9 19-20 22-13 24zm64 0Q96 20 70 20l8 25-7 21 13 12-6 33h18z\" fill=\"#5b7f90\"/>\u003cpath d=\"m47 114 12-12 8 12zm25 0 10-11 13 11z\" fill=\"#64757d\"/>\u003c/symbol>\n\u003csymbol id=\"s-guard\" viewBox=\"0 0 128 128\">\u003cpath d=\"M26 103q2-34 24-39h28q22 5 24 39\" fill=\"#dce7eb\" stroke=\"#5b7f90\" stroke-width=\"3\"/>\u003cpath d=\"M47 35q0-21 17-21t17 21v16q-4 18-17 18T47 51z\" fill=\"#f4f7f7\" stroke=\"#5b7f90\" stroke-width=\"3\"/>\u003cpath d=\"M46 36q-2-26 18-26t18 26M53 43h5m12 0h5M59 56q5 4 10 0\" fill=\"none\" stroke=\"#5b7f90\" stroke-width=\"3\"/>\u003crect x=\"49\" y=\"78\" width=\"30\" height=\"22\" rx=\"4\" fill=\"#f9fbfb\"/>\u003cpath d=\"M20 106h88v12H20z\" fill=\"#5b7f90\"/>\u003c/symbol>\n\u003csymbol id=\"s-niche-closed\" viewBox=\"0 0 128 128\">\u003cpath d=\"M17 112V44a47 34 0 0 1 94 0v68z\" fill=\"#dce7eb\" stroke=\"#b9c7cc\" stroke-width=\"3\"/>\u003cpath d=\"M30 99V45q34-27 68 0v54z\" fill=\"#f4f7f7\" stroke=\"#5b7f90\" stroke-width=\"3\"/>\u003cpath d=\"M64 30v68\" stroke=\"#b9c7cc\" stroke-width=\"2\"/>\u003ccircle cx=\"55\" cy=\"69\" r=\"3\" fill=\"#5b7f90\"/>\u003ccircle cx=\"73\" cy=\"69\" r=\"3\" fill=\"#5b7f90\"/>\u003cpath d=\"M24 109h80\" stroke=\"#5b7f90\" stroke-width=\"4\"/>\u003c/symbol>\n\u003csymbol id=\"s-niche-open\" viewBox=\"0 0 128 128\">\u003cpath d=\"M17 112V44a47 34 0 0 1 94 0v68z\" fill=\"#dce7eb\" stroke=\"#b9c7cc\" stroke-width=\"3\"/>\u003cpath d=\"M30 99V45q34-27 68 0v54z\" fill=\"#f9fbfb\" stroke=\"#5b7f90\" stroke-width=\"3\"/>\u003cpath d=\"m29 43-13-9v66l13-1zm70 0 13-9v66l-13-1z\" fill=\"#5b7f90\"/>\u003cpath d=\"M35 84h58M28 108h72\" stroke=\"#5b7f90\" stroke-width=\"3\"/>\u003c/symbol>\n\u003csymbol id=\"s-power-full\" viewBox=\"0 0 128 128\">\u003crect x=\"29\" y=\"15\" width=\"70\" height=\"99\" rx=\"12\" fill=\"#5b7f90\"/>\u003cpath d=\"M42 99V31h44\" fill=\"none\" stroke=\"#adc1ca\" stroke-width=\"3\"/>\u003cpath d=\"M53 63h22M64 52v22\" stroke=\"#f9fbfb\" stroke-width=\"3\"/>\u003c/symbol>\n\u003csymbol id=\"s-power-empty\" viewBox=\"0 0 128 128\">\u003crect x=\"29\" y=\"15\" width=\"70\" height=\"99\" rx=\"12\" fill=\"#f9fbfb\" stroke=\"#b9c7cc\" stroke-width=\"3\"/>\u003cpath d=\"M43 99V30h42\" fill=\"none\" stroke=\"#e9eef0\" stroke-width=\"3\"/>\u003c/symbol>\n\u003csymbol id=\"s-floor-current\" viewBox=\"0 0 128 128\">\u003cpath d=\"M10 36h108v61H10z\" fill=\"#dce7eb\" stroke=\"#5b7f90\" stroke-width=\"3\"/>\u003cpath d=\"m17 54 15 12-15 12\" fill=\"none\" stroke=\"#5b7f90\" stroke-width=\"4\"/>\u003cpath d=\"M10 104h108\" stroke=\"#5b7f90\" stroke-width=\"4\"/>\u003c/symbol>\n\u003csymbol id=\"s-floor-past\" viewBox=\"0 0 128 128\">\u003cpath d=\"M10 36h108v61H10z\" fill=\"#f1f4f4\" stroke=\"#b9c7cc\" stroke-width=\"2\"/>\u003cpath d=\"m17 45 35 43m-14-43 35 43m-14-43 35 43m-14-43 28 35\" stroke=\"#b9c7cc\" stroke-width=\"2\"/>\u003cpath d=\"M10 104h108\" stroke=\"#b9c7cc\" stroke-width=\"4\"/>\u003c/symbol>\n\u003csymbol id=\"s-summit\" viewBox=\"0 0 128 128\">\u003cpath d=\"M14 105V52h17v16h18V52h30v16h18V52h17v53z\" fill=\"#dce7eb\" stroke=\"#5b7f90\" stroke-width=\"3\"/>\u003cpath d=\"M22 114h84M64 42V14m-10 10 10-10 10 10\" fill=\"none\" stroke=\"#5b7f90\" stroke-width=\"3\"/>\u003cpath d=\"M48 105V84a16 16 0 0 1 32 0v21\" fill=\"#f9fbfb\" stroke=\"#5b7f90\" stroke-width=\"2\"/>\u003c/symbol>\n\u003csymbol id=\"s-blocked\" viewBox=\"0 0 128 128\">\u003cpath d=\"m64 15 49 93H15z\" fill=\"#f8eddb\" stroke=\"#a96826\" stroke-width=\"3\"/>\u003cpath d=\"M64 45v31\" stroke=\"#a96826\" stroke-width=\"6\" stroke-linecap=\"round\"/>\u003ccircle cx=\"64\" cy=\"91\" r=\"4\" fill=\"#a96826\"/>\u003c/symbol>\u003c/defs>\n\u003cuse id=\"deed-ready\" xlink:href=\"#s-deed-ready\" x=\"0\" y=\"0\" width=\"128\" height=\"128\"/>\n\u003cuse id=\"deed-taken\" xlink:href=\"#s-deed-taken\" x=\"128\" y=\"0\" width=\"128\" height=\"128\"/>\n\u003cuse id=\"medal\" xlink:href=\"#s-medal\" x=\"256\" y=\"0\" width=\"128\" height=\"128\"/>\n\u003cuse id=\"invest\" xlink:href=\"#s-invest\" x=\"384\" y=\"0\" width=\"128\" height=\"128\"/>\n\u003cuse id=\"door-closed\" xlink:href=\"#s-door-closed\" x=\"0\" y=\"128\" width=\"128\" height=\"128\"/>\n\u003cuse id=\"door-paid\" xlink:href=\"#s-door-paid\" x=\"128\" y=\"128\" width=\"128\" height=\"128\"/>\n\u003cuse id=\"door-breached\" xlink:href=\"#s-door-breached\" x=\"256\" y=\"128\" width=\"128\" height=\"128\"/>\n\u003cuse id=\"guard\" xlink:href=\"#s-guard\" x=\"384\" y=\"128\" width=\"128\" height=\"128\"/>\n\u003cuse id=\"niche-closed\" xlink:href=\"#s-niche-closed\" x=\"0\" y=\"256\" width=\"128\" height=\"128\"/>\n\u003cuse id=\"niche-open\" xlink:href=\"#s-niche-open\" x=\"128\" y=\"256\" width=\"128\" height=\"128\"/>\n\u003cuse id=\"power-full\" xlink:href=\"#s-power-full\" x=\"256\" y=\"256\" width=\"128\" height=\"128\"/>\n\u003cuse id=\"power-empty\" xlink:href=\"#s-power-empty\" x=\"384\" y=\"256\" width=\"128\" height=\"128\"/>\n\u003cuse id=\"floor-current\" xlink:href=\"#s-floor-current\" x=\"0\" y=\"384\" width=\"128\" height=\"128\"/>\n\u003cuse id=\"floor-past\" xlink:href=\"#s-floor-past\" x=\"128\" y=\"384\" width=\"128\" height=\"128\"/>\n\u003cuse id=\"summit\" xlink:href=\"#s-summit\" x=\"256\" y=\"384\" width=\"128\" height=\"128\"/>\n\u003cuse id=\"blocked\" xlink:href=\"#s-blocked\" x=\"384\" y=\"384\" width=\"128\" height=\"128\"/>\n\u003cpath id=\"grid-guides\" display=\"none\" d=\"M128 0v512M256 0v512M384 0v512M0 128h512M0 256h512M0 384h512\" fill=\"none\" stroke=\"#b9c7cc\"/>\n\u003c/svg>";                           // prototypes/merit/assets.svg — встроен сборкой
+const gameScore = S => (S.f + 1) * S.s;                    // счёт игры = высота × сила (как в скелете)
+const at = S => S.lv.floors[S.f];
+const isLost = S => !S.won && legal(S).length === 0;       // тупик: при живой партии нет ни одного допустимого хода
+
+// ===== Состояние партии: история состояний от начального до текущего; скелет состояния не меняет, а возвращает новое =====
+const G = { lv: 0, hist: [], resolvers: {}, hover: null }; // resolvers[i] = ход, которым закрыт этаж i ('заплатить' | 'выбить' | 'пройти')
+const cur = () => G.hist[G.hist.length - 1];
+let onChange = null, dirty = true;                        // экран подписывается здесь; в Node экрана нет; dirty — карта целей устарела
+const changed = () => { dirty = true; if (onChange) onChange(); };
+let hitMap = { moves: {}, btns: [] }, toPage = null, redrawNow = null;   // цели последнего кадра, пересчёт в пиксели страницы и синхронный кадр — задаёт экран
+
+// ===== Журнал плейтеста: по каждому уровню время до первой победы, ходы, отмены, рестарты, провалы, подсказки =====
+const JKEY = 'merit_journal_v1';
+const J = {
+  started: Date.now(), cur: -1, segStart: 0, levels: {},
+  rec(i) { return this.levels[i] || (this.levels[i] = { loads: 0, activeMs: 0, moves: 0, undos: 0, restarts: 0, fails: [], breaches: 0, payments: 0, passedTaps: 0, wins: 0, firstWinMs: null, firstWinScore: null, firstWinMoves: null }); },
+  openLevel(i) { this.closeSegment(); this.cur = i; this.segStart = Date.now(); this.rec(i).loads++; },
+  resume() { this.closeSegment(); if (G.hist.length) { this.cur = G.lv; this.segStart = Date.now(); } },
+  closeSegment() { if (this.cur >= 0) { this.rec(this.cur).activeMs += Date.now() - this.segStart; this.cur = -1; } },
+  activeMs(i) { return this.rec(i).activeMs + (this.cur === i ? Date.now() - this.segStart : 0); },
+  note(i, k, v) { this.rec(i)[k] += (v === undefined ? 1 : v); },
+  noteMove(mv) { const r = this.rec(G.lv); r.moves++; if (mv === 'выбить') r.breaches++; if (mv === 'заплатить') r.payments++; },
+  noteFail(N, mv) { this.rec(G.lv).fails.push({ floor: N.f + 1, m: N.m, s: N.s, move: mv }); },
+  noteWin(N) { const r = this.rec(G.lv); r.wins++; if (r.firstWinMs === null) { r.firstWinMs = this.activeMs(G.lv); r.firstWinScore = gameScore(N); r.firstWinMoves = r.moves; } },
+};
+function saveJ() { try { localStorage.setItem(JKEY, JSON.stringify({ started: J.started, levels: J.levels })); } catch (e) { /* приватный режим: играем без сохранения */ } }
+function restoreJ() { try { const d = JSON.parse(localStorage.getItem(JKEY) || 'null'); if (d && d.levels && typeof d.levels === 'object') { J.started = d.started || J.started; J.levels = d.levels; } } catch (e) { /* повреждён — начинаем новый */ } }
+const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
+const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return (a === 1 && b !== 11) ? one : (a >= 2 && a <= 4 && (b < 12 || b > 14)) ? few : many; };
+const fmtDate = ts => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const ORD = n => `${n}-м`;
+function journalText() {
+  const sec = ms => Math.round(ms / 1000);
+  const out = [`Журнал плейтеста · Заслуга в расход · начат ${fmtDate(J.started)}`];
+  let wins = 0;
+  LEVELS.forEach((lv, i) => {
+    const r = J.levels[i]; if (!r) return; if (r.firstWinMs !== null) wins++;
+    const time = r.firstWinMs !== null ? `первая победа за ${sec(r.firstWinMs)} с` : `победы нет · в уровне ${sec(J.activeMs(i))} с`;
+    const fails = r.fails.length ? ` (${r.fails.map(f => `этаж ${f.floor}: медалей ${f.m}, сила ${f.s}, после «${f.move}»`).join('; ')})` : '';
+    out.push(`Уровень ${i + 1} «${cap1(lv.id)}»${lv.intro ? ' (вводный)' : ''}: ${time} · ходы ${r.moves} (заплачено ${r.payments}, выбито ${r.breaches}) · отмены ${r.undos} · рестарты ${r.restarts} · провалы ${r.fails.length}${fails} · кликов по пройденным этажам ${r.passedTaps} · подсказки: планка стража видна` + (r.firstWinMs !== null ? ` · счёт на первой победе ${r.firstWinScore}` : ''));
+  });
+  out.push(`Итого: побед в ${wins} из ${LEVELS.length} уровней`);
+  return out.join('\n');
+}
+
+// ===== Хук: те же методы, что в «Критериях приёмки (боты)» спеки, плюс тестовые names / cellXY / btnXY / plan =====
+function refresh() { if (dirty && redrawNow) redrawNow(); }           // после load/step координаты отдаются по свежему кадру, а не по прошлому
+function state() {
+  const S = cur(), L = S.lv.floors.length;
+  return { level: G.lv + 1, id: S.lv.id, intro: !!S.lv.intro, f: S.f, floor: S.f + 1, floors: L, m: S.m, s: S.s, d: S.d, n: S.n, won: S.won, lost: isLost(S), over: S.won || isLost(S), t: G.hist.length - 1, score: gameScore(S), cap: CAP };
+}
+function load(n) {
+  const i = Math.min(Math.max(1, n | 0), LEVELS.length) - 1;
+  J.openLevel(i); G.lv = i; G.hist = [init(LEVELS[i])]; G.resolvers = {}; G.hover = null;
+  saveJ(); changed(); return state();
+}
+function step(move) {
+  const S = cur(); if (!legal(S).includes(move)) return null;   // ход допустим только из legal(); в тупике и на вершине legal пуст
+  const N = apply(S, move);
+  if (N.won || N.f > S.f) G.resolvers[S.f] = move;
+  G.hist.push(N); G.hover = null;
+  J.noteMove(move); if (isLost(N)) J.noteFail(N, move); if (N.won) J.noteWin(N);
+  saveJ(); changed(); return state();
+}
+function back(count) {                                        // на ход назад (общее для undo и возврата после экрана проигрыша)
+  if (G.hist.length < 2) return false;
+  const top = cur(); G.hist.pop(); const P = cur();
+  if (top.won || top.f > P.f) delete G.resolvers[P.f];
+  G.hover = null; if (count) J.note(G.lv, 'undos');
+  saveJ(); changed(); return true;
+}
+const undo = () => { back(true); return state(); };
+const restart = () => { const i = G.lv; J.note(i, 'restarts'); return load(i + 1); };
+const legalNow = () => legal(cur()).slice();
+const names = () => legal(cur()).map(m => ({ move: m, name: moveName(m) }));
+const plan = () => (REPORT[G.lv] ? REPORT[G.lv].plan.slice() : []);
+const MERIT = window.MERIT = {
+  load, state, legal: legalNow, step, undo, restart, names, plan,
+  journal: journalText,
+  // Пиксели страницы: клетка хода = центр кнопки с этим ходом (дела и ниша кликабельны и на поле, но кнопка — надёжная цель)
+  cellXY: move => { refresh(); const t = hitMap.moves[move]; return t && toPage ? toPage(t) : null; },
+  btnXY: label => { refresh(); const b = hitMap.btns.find(q => q.label === label); return b && toPage ? toPage(b) : null; },
+};
+
+if (typeof localStorage !== 'undefined') restoreJ();
+load(1);                                                     // старт — уровень 1
+if (typeof document === 'undefined') return;                 // Node: только логика и хук
+
+// ===================================================================================================================
+// Экран: canvas, спрайты из assets.svg, виртуальная сетка 390×800, равномерное масштабирование под экран
+// ===================================================================================================================
+const cv = document.getElementById('game'), ctx = cv.getContext('2d');
+const SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif", SERIF = "Georgia, 'Times New Roman', serif";
+const PAL = { ink: '#30434c', muted: '#64757d', line: '#b9c7cc', blue: '#5b7f90', paper: '#fafbfa', bg: '#f8faf9', row: '#f0f4f4', rowLine: '#d9e1e4', cur: '#dce7eb', amber: '#a96826', amberPale: '#f8eddb', btnOff: '#f0f3f3', btnOffLine: '#d6e0e3', hover: '#e4edf0', white: '#ffffff' };
+// Координаты спрайтов в листе (128×128): из комментария в начале assets.svg
+const SPR = { 'deed-ready': [0, 0], 'deed-taken': [128, 0], medal: [256, 0], invest: [384, 0], 'door-closed': [0, 128], 'door-paid': [128, 128], 'door-breached': [256, 128], guard: [384, 128], 'niche-closed': [0, 256], 'niche-open': [128, 256], 'power-full': [256, 256], 'power-empty': [384, 256], 'floor-current': [0, 384], 'floor-past': [128, 384], summit: [256, 384], blocked: [384, 384] };
+const VW = 390, VH = 800;
+const GRID = [{ move: 'дело', label: 'Дело' }, { move: 'ниша', label: 'Ниша' }, { move: 'вложиться', label: 'Вложиться' }, { move: 'заплатить', label: 'Заплатить' }, { move: 'выбить', label: 'Выбить' }, { move: 'пройти', label: 'Пройти' }];
+let W = 0, H = 0, DPR = 1, SC = 1, OX = 0, OY = 0, safeTop = 0, safeBottom = 0;
+let hits = [];                                               // цели последнего кадра: {id, kind, x, y, w, h, cx, cy, move?, label?, on?}
+let anim = { until: 0, id: null, liftUntil: 0 };             // подсветка (id) и подъём на этаж
+let lastF = 0, down = null, raf = 0;
+toPage = r => { const b = cv.getBoundingClientRect(); return [Math.round(b.left + OX + r.cx * SC), Math.round(b.top + OY + r.cy * SC)]; };
+redrawNow = () => { dirty = false; draw(); };
+
+// ---------- Спрайты: лист в data-URL (2× для чёткости); пока не загрузился и если не загрузился — векторные заглушки той же формы ----------
+const atlas = { img: null, k: 2 };
+(function loadAtlas() {
+  try {
+    const svg = ATLAS_SVG.replace('width="512"', 'width="1024"').replace('height="512"', 'height="1024"'), img = new Image();
+    img.onload = () => { atlas.img = img; schedule(); }; img.onerror = () => { atlas.img = null; schedule(); };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  } catch (e) { atlas.img = null; }
+})();
+function spr(name, x, y, w, h) {
+  const s = SPR[name]; if (!s) return;
+  if (atlas.img) { const k = atlas.k; ctx.drawImage(atlas.img, s[0] * k, s[1] * k, 128 * k, 128 * k, x, y, w, h); return; }
+  glyph(name, x, y, w, h);
+}
+function rr(x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function glyph(name, x, y, w, h) {
+  const cx = x + w / 2, cy = y + h / 2; ctx.save(); ctx.lineWidth = Math.max(1.5, w / 32); ctx.strokeStyle = PAL.blue; ctx.fillStyle = PAL.paper;
+  const cross = (r, lw) => { ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy); ctx.moveTo(cx, cy - r); ctx.lineTo(cx, cy + r); ctx.stroke(); };
+  if (name === 'deed-ready' || name === 'deed-taken') { rr(x + w * .27, y + h * .16, w * .5, h * .68, 3); if (name === 'deed-ready') { ctx.fill(); ctx.stroke(); cross(w * .18, w / 14); } else { ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]); ctx.lineWidth = w / 20; ctx.beginPath(); ctx.moveTo(cx - w * .12, cy); ctx.lineTo(cx - w * .02, cy + h * .1); ctx.lineTo(cx + w * .14, cy - h * .1); ctx.stroke(); } }
+  else if (name === 'medal') { ctx.fillStyle = PAL.blue; ctx.fillRect(cx - w * .16, y + h * .08, w * .13, h * .3); ctx.fillRect(cx + w * .03, y + h * .08, w * .13, h * .3); ctx.beginPath(); ctx.arc(cx, y + h * .62, w * .27, 0, 7); ctx.fill(); ctx.fillStyle = PAL.paper; ctx.beginPath(); ctx.arc(cx, y + h * .62, w * .19, 0, 7); ctx.fill(); cross(w * .12, w / 32); }
+  else if (name === 'invest') { ctx.beginPath(); ctx.arc(x + w * .27, y + h * .3, w * .16, 0, 7); ctx.fillStyle = PAL.paper; ctx.fill(); ctx.stroke(); cross(w * .09, w / 32); ctx.lineWidth = w / 24; ctx.beginPath(); ctx.moveTo(x + w * .4, y + h * .62); ctx.lineTo(x + w * .66, y + h * .62); ctx.moveTo(x + w * .58, y + h * .54); ctx.lineTo(x + w * .66, y + h * .62); ctx.lineTo(x + w * .58, y + h * .7); ctx.stroke(); rr(x + w * .72, y + h * .33, w * .16, h * .42, 3); ctx.fillStyle = PAL.blue; ctx.fill(); }
+  else if (name === 'door-closed' || name === 'door-paid' || name === 'door-breached') { ctx.beginPath(); ctx.moveTo(x + w * .16, y + h * .88); ctx.lineTo(x + w * .16, y + h * .38); ctx.arc(cx, y + h * .38, w * .34, Math.PI, 0); ctx.lineTo(x + w * .84, y + h * .88); ctx.closePath(); ctx.fillStyle = PAL.paper; ctx.fill(); ctx.stroke(); rr(x + w * .25, y + h * .4, w * .5, h * .48, 2); ctx.fillStyle = PAL.blue; ctx.fill(); if (name === 'door-paid') { ctx.fillStyle = PAL.paper; ctx.fillRect(x + w * .55, y + h * .4, w * .2, h * .48); } if (name === 'door-breached') { ctx.fillStyle = PAL.paper; ctx.beginPath(); ctx.moveTo(cx, y + h * .4); ctx.lineTo(x + w * .42, y + h * .6); ctx.lineTo(x + w * .58, y + h * .52); ctx.lineTo(x + w * .5, y + h * .88); ctx.lineTo(x + w * .66, y + h * .88); ctx.lineTo(x + w * .62, y + h * .48); ctx.lineTo(x + w * .5, y + h * .4); ctx.closePath(); ctx.fill(); } }
+  else if (name === 'guard') { ctx.beginPath(); ctx.arc(cx, y + h * .38, w * .2, 0, 7); ctx.fillStyle = PAL.paper; ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x + w * .2, y + h * .82); ctx.quadraticCurveTo(x + w * .25, y + h * .56, cx, y + h * .56); ctx.quadraticCurveTo(x + w * .75, y + h * .56, x + w * .8, y + h * .82); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.fillStyle = PAL.blue; ctx.fillRect(x + w * .16, y + h * .84, w * .68, h * .08); ctx.fillStyle = PAL.paper; rr(x + w * .38, y + h * .61, w * .24, h * .17, 2); ctx.fill(); }
+  else if (name === 'niche-closed' || name === 'niche-open') { rr(x + w * .13, y + h * .12, w * .74, h * .8, 4); ctx.fillStyle = PAL.paper; ctx.fill(); ctx.stroke(); if (name === 'niche-closed') { ctx.beginPath(); ctx.moveTo(cx, y + h * .12); ctx.lineTo(cx, y + h * .92); ctx.stroke(); } else { ctx.fillStyle = PAL.blue; ctx.fillRect(x + w * .13, y + h * .3, w * .08, h * .5); ctx.fillRect(x + w * .79, y + h * .3, w * .08, h * .5); } }
+  else if (name === 'power-full' || name === 'power-empty') { rr(x + w * .23, y + h * .12, w * .54, h * .76, 4); ctx.fillStyle = name === 'power-full' ? PAL.blue : PAL.paper; ctx.fill(); if (name === 'power-empty') ctx.stroke(); else { ctx.fillStyle = PAL.paper; ctx.fillRect(x + w * .33, y + h * .3, w * .34, h * .04); ctx.fillRect(x + w * .48, y + h * .2, w * .04, h * .24); } }
+  else if (name === 'summit') { rr(x + w * .12, y + h * .4, w * .76, h * .5, 2); ctx.fillStyle = PAL.paper; ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(cx, y + h * .4); ctx.lineTo(cx, y + h * .08); ctx.stroke(); ctx.beginPath(); ctx.moveTo(cx - w * .08, y + h * .18); ctx.lineTo(cx, y + h * .08); ctx.lineTo(cx + w * .08, y + h * .18); ctx.stroke(); }
+  else if (name === 'blocked') { ctx.beginPath(); ctx.moveTo(cx, y + h * .1); ctx.lineTo(x + w * .9, y + h * .86); ctx.lineTo(x + w * .1, y + h * .86); ctx.closePath(); ctx.fillStyle = PAL.amberPale; ctx.fill(); ctx.strokeStyle = PAL.amber; ctx.stroke(); ctx.fillStyle = PAL.amber; ctx.fillRect(cx - w * .03, y + h * .36, w * .06, h * .28); ctx.beginPath(); ctx.arc(cx, y + h * .74, w * .04, 0, 7); ctx.fill(); }
+  ctx.restore();
+}
+
+// ---------- Текст ----------
+function txt(s, x, y, o) {
+  o = o || {}; ctx.save(); ctx.font = `${o.weight || 400} ${o.size || 12}px ${o.serif ? SERIF : SANS}`; ctx.fillStyle = o.color || PAL.ink; ctx.textAlign = o.align || 'left'; ctx.textBaseline = o.baseline || 'alphabetic';
+  if (o.spacing && 'letterSpacing' in ctx) ctx.letterSpacing = o.spacing + 'px';
+  ctx.fillText(s, x, y); ctx.restore();
+}
+function measure(s, size, weight) { ctx.save(); ctx.font = `${weight || 400} ${size}px ${SANS}`; const w = ctx.measureText(s).width; ctx.restore(); return w; }
+function fit(s, maxW, size, weight) { let z = size; while (z > 8 && measure(s, z, weight) > maxW) z -= 0.5; return z; }
+function line(x1, y1, x2, y2, color, lw) { ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = lw || 1; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.restore(); }
+
+// ---------- Прогноз «на следующий ход» (раздел спеки «Что видно на экране»): что изменится, что станет недоступно, опасный ход ----------
+function nearestGuard(S) { const F = S.lv.floors.length; for (let i = S.f + 1; i <= Math.min(S.f + 3, F - 1); i++) if (S.lv.floors[i].guard) return S.lv.floors[i]; return null; }
+function forecast(S, mv) {
+  const fl = at(S), N = apply(S, mv), g = nearestGuard(S), lgN = legal(N);
+  const bar = m => g.guard + m;
+  let t = '';
+  if (mv === 'дело') t = '+1 медаль' + (g ? ` · планка стража ${bar(S.m)} → ${bar(N.m)}` : '');
+  else if (mv === 'ниша') t = `открыть ${fl.niche} ${plural(fl.niche, 'дело', 'дела', 'дел')}`;
+  else if (mv === 'вложиться') t = '−1 медаль · +1 сила' + (g ? ` · планка стража ${bar(S.m)} → ${bar(N.m)}` : '');
+  else if (mv === 'заплатить') t = `−${fl.door} ${plural(fl.door, 'медаль', 'медали', 'медалей')} · вверх · счёт → ${gameScore(N)}`;
+  else if (mv === 'выбить') t = `−${fl.door + 1} ${plural(fl.door + 1, 'сила', 'силы', 'сил')} · медали останутся · вверх · счёт → ${gameScore(N)}`;
+  else if (mv === 'пройти') t = `без потерь · вверх · счёт → ${gameScore(N)}`;
+  let after = '', danger = false;
+  if (N.won) after = 'после хода — вершина';
+  else if (lgN.length === 0) { after = 'после хода не останется ни одного хода'; danger = true; }
+  else { const gone = legal(S).filter(q => q !== mv && !lgN.includes(q)); if (gone.length) after = 'после хода недоступна: ' + gone.map(q => `«${cap1(q)}»`).join(', '); }
+  return { t, after, danger };
+}
+const FORECAST_ICON = { 'дело': 'deed-ready', 'ниша': 'niche-closed', 'вложиться': 'invest', 'заплатить': 'medal', 'выбить': 'door-breached', 'пройти': 'guard' };
+
+// ---------- Раскладка виртуального экрана ----------
+function computeLayout(S) {
+  const F = S.lv.floors.length, maxRows = Math.min(4, F), base = layoutWith(S, 56, 48);
+  const free = VH - 10 - 44 - 14 - base.end, extra = Math.max(0, Math.min(12, free / (maxRows + 2.5)));   // свободное место делим на ряды башни и кнопки
+  return extra >= 1 ? layoutWith(S, 56 + extra, 48 + Math.min(8, extra * 1.5)) : base;
+}
+// Раскладка постоянна внутри уровня: слоты под 4 ряда башни, ленту пройденных этажей и 4 строки прогноза заняты всегда — кнопки не прыгают между ходами.
+function layoutWith(S, rowH, bh) {
+  const F = S.lv.floors.length, pad = 14, x0 = pad, w = VW - 2 * pad, gap = 4, L = { x0, w, rows: [], past: [], btns: [], bar: [] };
+  let y = 10; L.hud = { x: x0, y, w, h: 82 }; y += 82 + 8;
+  const maxRows = Math.min(4, F), top = Math.min(S.f + 3, F - 1), towerBottom = y + 44 + maxRows * (rowH + gap);
+  for (let i = S.f; i <= top; i++) L.rows.push({ i, x: x0, y: towerBottom - (i - S.f + 1) * (rowH + gap) + gap, w, h: rowH });   // текущий ряд — низ слота, вышестоящие — над ним
+  L.top = { x: x0, y: L.rows[L.rows.length - 1].y - 44, w, h: 40 };                                                        // вершина (или «выше — вне окна») — над верхним рядом
+  y = towerBottom;
+  const pastH = Math.min(F - 1, 6) * 12 + (F > 1 ? 3 : 0);
+  for (let i = S.f - 1; i >= 0; i--) L.past.push({ i, x: x0, y: y + (S.f - 1 - i) * 12, w, h: 12 });
+  y += pastH;
+  L.down = { y, h: 16 }; y += 16;
+  const n = legal(S).length, ROW = 28; L.panel = null;
+  if (n) { L.panel = { x: x0, y, w, h: 10 + n * ROW + 8, rows: [] }; for (let k = 0; k < n; k++) L.panel.rows.push({ x: x0 + 8, y: L.panel.y + 8 + k * ROW, w: w - 16, h: ROW, k }); }
+  y += 10 + 4 * ROW + 8 + 8;
+  const bw = (w - 16) / 3;
+  GRID.forEach((b, k) => L.btns.push({ x: x0 + (k % 3) * (bw + 8), y: y + Math.floor(k / 3) * (bh + 8), w: bw, h: bh, move: b.move, label: b.label }));
+  y += 2 * bh + 8 + 8;
+  L.levelLabel = y + 10; y += 14; L.end = y;
+  const barY = Math.max(y, VH - 10 - 44), b2 = 86;
+  L.bar = [{ x: x0, y: barY, w: b2, h: 44, label: 'Заново' }, { x: x0 + b2 + 8, y: barY, w: b2, h: 44, label: 'Дальше' }, { x: x0 + 2 * (b2 + 8), y: barY, w: w - 2 * (b2 + 8), h: 44, label: 'Скопировать журнал' }];
+  return L;
+}
+
+// ---------- Кадр ----------
+function draw() {
+  const S = cur(), L = computeLayout(S), ov = S.won ? 'win' : isLost(S) ? 'lose' : null;
+  hits = []; hitMap = { moves: {}, btns: [] }; dirty = false;
+  if (S.f !== lastF) { if (S.f > lastF && G.hist.length > 1) { anim.liftUntil = Date.now() + 240; } lastF = S.f; }
+  const now = Date.now();
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.fillStyle = PAL.bg; ctx.fillRect(0, 0, W, H);
+  ctx.translate(OX, OY); ctx.scale(SC, SC); ctx.fillStyle = PAL.paper; ctx.fillRect(0, 0, VW, VH);
+  drawHud(L, S); drawTower(L, S, now); drawPanel(L, S); drawGrid(L, S); drawBar(L, S);
+  if (ov) { drawOverlay(S, ov); hits = hits.filter(t => t.id.startsWith('ov:')); }   // под экраном проигрыша/победы кликаются только его кнопки
+  hitMap = { moves: {}, btns: [] }; hits.forEach(t => { if (t.move) hitMap.moves[t.move] = t; if (t.label) hitMap.btns.push(t); });
+  if (now < anim.until || now < anim.liftUntil) schedule();
+}
+function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); }
+function hit(t) { hits.push(t); }
+const hoverOn = id => G.hover === id;
+const pulseOn = id => Date.now() < anim.until && anim.id === id;
+
+function drawHud(L, S) {
+  const h = L.hud, x = h.x, fl = at(S), lg = legal(S);
+  txt(S.won ? 'ВЕРШИНА' : `ЭТАЖ ${S.f + 1} ИЗ ${S.lv.floors.length}`, x, h.y + 14, { size: 11, color: PAL.muted, spacing: 1.5 });
+  let rx = x + h.w;                                                                            // счёт = высота × сила; слева — счёт после «выбить»
+  const put = (str, size, weight, color) => { txt(str, rx, h.y + 14, { size, weight, color, align: 'right' }); rx -= measure(str, size, weight); };
+  put(String(gameScore(S)), 12, 600, PAL.ink); put(' = ', 11, 400, PAL.muted); put(`${S.f + 1} × ${S.s}`, 11, 400, PAL.muted); put('Счёт ', 11, 400, PAL.muted);
+  if (lg.includes('выбить')) { const n2 = gameScore(apply(S, 'выбить')); put(`→ ${n2}   `, 10, 400, n2 < gameScore(S) ? PAL.amber : PAL.muted); }
+  spr('medal', x, h.y + 26, 44, 44);
+  txt('МЕДАЛИ', x + 52, h.y + 44, { size: 9, color: PAL.muted, spacing: 1.2 });
+  txt(String(S.m), x + 52, h.y + 72, { size: 24 });
+  const cell = 30, gp = 4, cw = CAP * cell + (CAP - 1) * gp, cx0 = x + h.w - cw, cy = h.y + 52;
+  txt('СИЛА', cx0, h.y + 44, { size: 9, color: PAL.muted, spacing: 1.2 });
+  txt(`${S.s} / ${CAP}`, x + h.w, h.y + 44, { size: 10, color: PAL.muted, align: 'right' });
+  for (let k = 0; k < CAP; k++) {
+    const cx = cx0 + k * (cell + gp), full = k < S.s; spr(full ? 'power-full' : 'power-empty', cx, cy, cell, cell);
+    // до хода: «выбить» сожжёт верхние (цена + 1) заполненные клетки; «вложиться» заполнит следующую пустую
+    if (full && lg.includes('выбить') && k >= S.s - (fl.door + 1)) {
+      const on = hoverOn('mv:выбить') || pulseOn('mv:выбить'); ctx.save(); rr(cx + 2, cy + 2, cell - 4, cell - 4, 5); ctx.clip();
+      ctx.fillStyle = on ? 'rgba(169,104,38,.45)' : 'rgba(169,104,38,.22)'; ctx.fillRect(cx, cy, cell, cell); ctx.strokeStyle = on ? PAL.amber : 'rgba(169,104,38,.6)'; ctx.lineWidth = 1.5;
+      for (let d = -cell; d < cell; d += 6) { ctx.beginPath(); ctx.moveTo(cx + d, cy + cell); ctx.lineTo(cx + d + cell, cy); ctx.stroke(); }
+      ctx.restore();
+    }
+    if (!full && k === S.s && lg.includes('вложиться')) {
+      const on = hoverOn('mv:вложиться') || pulseOn('mv:вложиться'); ctx.save(); rr(cx + 3, cy + 3, cell - 6, cell - 6, 5); if (on) { ctx.fillStyle = 'rgba(91,127,144,.25)'; ctx.fill(); }
+      ctx.setLineDash([3, 3]); ctx.strokeStyle = PAL.blue; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
+      txt('+', cx + cell / 2, cy + cell / 2 + 1, { size: 16, weight: 600, color: PAL.blue, align: 'center', baseline: 'middle' }); ctx.restore();
+    }
+  }
+  line(x, h.y + h.h, x + h.w, h.y + h.h, PAL.line);
+}
+
+function drawTower(L, S, now) {
+  const F = S.lv.floors.length, lastVisible = Math.min(S.f + 3, F - 1) >= F - 1;
+  let lift = 0; if (now < anim.liftUntil) { const p = (anim.liftUntil - now) / 240; lift = 60 * p * p; }   // башня сама поднимает: кадр съезжает вверх
+  ctx.save(); ctx.beginPath(); ctx.rect(0, L.top.y - 2, VW, L.down.y + L.down.h - L.top.y + 4); ctx.clip(); ctx.translate(0, lift);
+  if (lastVisible) { spr('summit', L.top.x + L.top.w / 2 - 52, L.top.y, 40, 40); txt('Вершина', L.top.x + L.top.w / 2, L.top.y + 25, { size: 11, color: PAL.muted }); }
+  else txt('Выше — вне окна видимости', L.top.x + L.top.w / 2, L.top.y + 24, { size: 10, color: PAL.muted, align: 'center' });
+  L.rows.forEach(r => drawRow(S, r));
+  L.past.forEach(p => drawPast(S, p));
+  ctx.restore();
+  line(L.x0 + 4, L.down.y, L.x0 + L.w - 4, L.down.y, PAL.line);
+  txt(S.f > 0 ? 'Нижние этажи закрыты · дела там недоступны' : 'Вниз хода нет', L.x0 + L.w / 2, L.down.y + 13, { size: 10, color: PAL.muted, align: 'center' });
+}
+
+function drawRow(S, r) {
+  const fl = S.lv.floors[r.i], isCur = r.i === S.f, cy = r.y + r.h / 2, lg = legal(S);
+  const unmet = isCur && !S.won && S.d === 0 && !(fl.niche && S.n === 1) && (fl.door ? (!lg.includes('заплатить') && !lg.includes('выбить')) : !lg.includes('пройти'));   // янтарный: требование не достигнуто, а дел на этаже больше нет
+  rr(r.x, r.y, r.w, r.h, 6); ctx.fillStyle = isCur ? PAL.cur : PAL.row; ctx.fill(); ctx.strokeStyle = isCur ? (unmet ? PAL.amber : PAL.blue) : PAL.rowLine; ctx.lineWidth = isCur ? 2 : 1; ctx.stroke();
+  txt(String(r.i + 1), r.x + 16, cy + 6, { size: 16, color: isCur ? PAL.ink : PAL.muted });
+  if (isCur) { ctx.save(); ctx.fillStyle = PAL.blue; ctx.beginPath(); ctx.moveTo(r.x + 6, cy - 5); ctx.lineTo(r.x + 12, cy); ctx.lineTo(r.x + 6, cy + 5); ctx.closePath(); ctx.fill(); ctx.restore(); }
+  const ih = r.h - 10, ix = r.x + 38, iy = r.y + 5;
+  spr(fl.door ? 'door-closed' : 'guard', ix, iy, ih, ih);
+  if (fl.door) { const bx = ix + ih * 64 / 128, by = iy + ih * 51 / 128; rr(bx - 11, by - 7, 22, 14, 3); ctx.fillStyle = PAL.white; ctx.fill(); txt(String(fl.door), bx, by + 1, { size: 11, weight: 600, align: 'center', baseline: 'middle' }); }
+  else txt(String(fl.guard), ix + ih * 64 / 128, iy + ih * 89 / 128 + 1, { size: 11, weight: 600, align: 'center', baseline: 'middle' });
+  if (isCur) hit({ id: 'obs', kind: 'obstacle', x: ix, y: iy, w: ih, h: ih, cx: ix + ih / 2, cy: iy + ih / 2 });   // клик по двери/стражу текущего этажа — подсветить, чего не хватает
+  const tx = ix + ih + 10, m = S.m;
+  txt(fl.door ? `Дверь ${fl.door}` : `Страж ${fl.guard}`, tx, cy - 3, { size: 13 });
+  let l2, c2 = PAL.muted;
+  if (fl.door) l2 = `плата ${fl.door} · сила ${fl.door + 1}`;
+  else {
+    let mm = m;   // до хода: взятое дело поднимет планку стражей выше, «вложиться» опустит её
+    if (!isCur && lg.includes('дело') && (hoverOn('mv:дело') || pulseOn('mv:дело'))) { mm = m + 1; c2 = PAL.blue; }
+    else if (!isCur && lg.includes('вложиться') && (hoverOn('mv:вложиться') || pulseOn('mv:вложиться'))) { mm = m - 1; c2 = PAL.blue; }
+    l2 = `планка ${fl.guard} + ${mm} = ${fl.guard + mm}`;
+    if (c2 === PAL.muted && isCur) c2 = S.s >= fl.guard + m ? PAL.blue : PAL.amber;
+  }
+  txt(l2, tx, cy + 12, { size: 10, color: c2 });
+  // дела справа: на текущем этаже — оставшиеся (готовые) и уже взятые; ниша — закрыта или открыта
+  const opened = fl.niche && isCur && S.n === 2, ready = isCur ? S.d : fl.deeds, taken = isCur ? (fl.deeds + (opened ? fl.niche : 0)) - S.d : 0;
+  let right = r.x + r.w - 10;
+  if (fl.niche && r.i >= S.f) {
+    const nx = right - 34, ny = r.y + 6, open = isCur && S.n === 2;
+    spr(open ? 'niche-open' : 'niche-closed', nx, ny, 34, 34);
+    if (!open) txt('закр.', nx + 17, r.y + r.h - 3, { size: 8, color: PAL.muted, align: 'center' });
+    if (isCur && S.n === 1) hit({ id: 'mv:ниша', kind: 'move', move: 'ниша', x: nx, y: ny, w: 34, h: 40, cx: nx + 17, cy: ny + 17 });
+    right = nx - 8;
+  }
+  const n = ready + taken;
+  if (n) txt('ДЕЛА', right, r.y + 12, { size: 7, color: PAL.muted, spacing: 1, align: 'right' });
+  else if (!fl.niche) txt('—', right, cy + 5, { size: 13, color: PAL.muted, align: 'right' });
+  for (let k = 0; k < n; k++) {
+    const dx = right - (n - k) * 26, dy = r.y + 15, readyK = k < ready;
+    spr(readyK ? 'deed-ready' : 'deed-taken', dx, dy, 24, 28);
+    if (readyK && isCur) hit({ id: 'mv:дело', kind: 'move', move: 'дело', x: dx, y: dy, w: 24, h: 28, cx: dx + 12, cy: dy + 14 });
+  }
+}
+function drawPast(S, p) {                                    // пройденный этаж: закрыт, вниз хода нет
+  const fl = S.lv.floors[p.i], mv = G.resolvers[p.i] || 'пройти';
+  rr(p.x, p.y, p.w, p.h, 3); ctx.fillStyle = pulseOn('past') ? PAL.amberPale : PAL.row; ctx.fill(); ctx.strokeStyle = PAL.line; ctx.lineWidth = 1; ctx.stroke();
+  ctx.save(); rr(p.x, p.y, p.w, p.h, 3); ctx.clip(); ctx.strokeStyle = PAL.line; ctx.lineWidth = 1; for (let d = -p.h; d < p.w; d += 7) { ctx.beginPath(); ctx.moveTo(p.x + d, p.y + p.h); ctx.lineTo(p.x + d + p.h, p.y); ctx.stroke(); } ctx.restore();
+  ctx.fillStyle = PAL.paper; ctx.fillRect(p.x + 4, p.y + 1, 170, p.h - 2);
+  txt(String(p.i + 1), p.x + 8, p.y + 9.5, { size: 9, color: PAL.muted });
+  spr(mv === 'заплатить' ? 'door-paid' : mv === 'выбить' ? 'door-breached' : 'guard', p.x + 20, p.y, 12, 12);
+  txt(fl.door ? `дверь ${fl.door} · ${mv === 'заплатить' ? 'оплачена' : 'выбита'}` : `страж ${fl.guard} · пройден`, p.x + 36, p.y + 9.5, { size: 8, color: PAL.muted });
+  hit({ id: 'past', kind: 'past', x: p.x, y: p.y, w: p.w, h: p.h, cx: p.x + p.w / 2, cy: p.y + p.h / 2 });
+}
+
+function drawPanel(L, S) {
+  const P = L.panel; if (!P) return;
+  rr(P.x, P.y, P.w, P.h, 6); ctx.fillStyle = PAL.paper; ctx.strokeStyle = PAL.rowLine; ctx.lineWidth = 1; ctx.fill(); ctx.stroke();
+  legal(S).forEach((mv, k) => {
+    const r = P.rows[k], f = forecast(S, mv), id = 'mv:' + mv, on = hoverOn(id) || pulseOn(id);
+    if (on || f.danger) { rr(r.x, r.y, r.w, r.h, 4); ctx.fillStyle = f.danger ? (on ? 'rgba(169,104,38,.25)' : PAL.amberPale) : PAL.hover; ctx.fill(); }
+    spr(FORECAST_ICON[mv], r.x + 2, r.y + 1, 14, 14);
+    txt(cap1(mv), r.x + 20, r.y + 11, { size: 11, weight: 600 });
+    txt(f.t, r.x + 86, r.y + 11, { size: fit(f.t, r.w - 86 - (f.danger ? 26 : 4), 10), color: PAL.muted });
+    if (f.after) { if (f.danger) spr('blocked', r.x + r.w - 18, r.y + 2, 12, 12); txt(f.after, r.x + 20, r.y + 23, { size: 9, color: f.danger ? PAL.amber : PAL.muted }); }
+    hit({ id, kind: 'move', move: mv, x: r.x, y: r.y, w: r.w, h: r.h, cx: r.x + r.w / 2, cy: r.y + r.h / 2 });
+  });
+}
+
+function drawGrid(L, S) {
+  const lg = legal(S), fl = at(S), ready = S.d;
+  L.btns.forEach(b => {
+    const mv = b.move, ok = lg.includes(mv), id = 'mv:' + mv, f = ok ? forecast(S, mv) : null, on = hoverOn(id) || pulseOn(id);
+    let sub = '', subAmber = false;
+    if (mv === 'дело') sub = ready > 0 ? `осталось ${ready}` : (fl.niche && S.n === 1 ? 'дела в нише' : 'дел больше нет');
+    else if (mv === 'ниша') sub = !fl.niche ? 'ниши нет' : S.n === 1 ? 'закрыта' : 'открыта';
+    else if (mv === 'вложиться') sub = S.s >= CAP ? 'потолок силы' : S.m === 0 ? 'медалей нет' : '1 медаль → +1 сила';
+    else if (mv === 'заплатить') { if (!fl.door) sub = 'здесь страж'; else { subAmber = S.m < fl.door; sub = `${S.m} / ${fl.door} мед.`; } }
+    else if (mv === 'выбить') { if (!fl.door) sub = 'здесь страж'; else { subAmber = S.s < fl.door + 1; sub = `${S.s} / ${fl.door + 1} силы`; } }
+    else { if (fl.door) sub = 'здесь дверь'; else { subAmber = S.s < fl.guard + S.m; sub = `${S.s} / ${fl.guard + S.m} силы`; } }
+    const danger = ok && f.danger;
+    rr(b.x, b.y, b.w, b.h, 6); ctx.fillStyle = ok ? (on ? PAL.hover : PAL.white) : (on ? PAL.amberPale : PAL.btnOff); ctx.fill();   // пульс по недоступной кнопке — янтарным: чего не хватает
+    ctx.strokeStyle = ok ? (danger ? PAL.amber : PAL.blue) : (on ? PAL.amber : PAL.btnOffLine); ctx.lineWidth = on ? 2.5 : ok ? 1.5 : 1; if (!ok && !on) ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
+    txt(b.label, b.x + b.w / 2, b.y + b.h / 2 - 5, { size: 12, weight: 600, color: ok ? PAL.ink : PAL.muted, align: 'center' });
+    txt(sub, b.x + b.w / 2, b.y + b.h / 2 + 12, { size: fit(sub, b.w - 12, 9), color: ok ? PAL.muted : (subAmber ? PAL.amber : PAL.muted), align: 'center' });
+    if (danger) spr('blocked', b.x + b.w - 18, b.y + 4, 13, 13);
+    hit({ id, kind: 'move', move: mv, x: b.x, y: b.y, w: b.w, h: b.h, cx: b.x + b.w / 2, cy: b.y + b.h / 2 });
+  });
+}
+
+function drawBar(L, S) {
+  txt(`Уровень ${G.lv + 1} из ${LEVELS.length} · «${cap1(S.lv.id)}»`, L.x0 + L.w / 2, L.levelLabel, { size: 10, color: PAL.muted, align: 'center' });
+  const last = G.lv === LEVELS.length - 1, next = S.won && !last;
+  L.bar.forEach(b => {
+    const on = hoverOn(b.label) || pulseOn(b.label), ok = b.label !== 'Дальше' || next;
+    rr(b.x, b.y, b.w, b.h, 7); ctx.fillStyle = ok ? (on ? PAL.hover : PAL.white) : PAL.btnOff; ctx.fill(); ctx.strokeStyle = ok ? PAL.blue : PAL.btnOffLine; ctx.lineWidth = ok ? 1.5 : 1; if (!ok) ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
+    txt(b.label, b.x + b.w / 2, b.y + 27, { size: 12, weight: 600, color: ok ? PAL.ink : PAL.muted, align: 'center' });
+    hit({ id: 'btn:' + b.label, kind: 'btn', label: b.label, x: b.x, y: b.y, w: b.w, h: b.h, cx: b.x + b.w / 2, cy: b.y + b.h / 2,
+      on: b.label === 'Заново' ? () => MERIT.restart() : b.label === 'Дальше' ? () => { if (next) MERIT.load(G.lv + 2); } : () => showJournal(true) });
+  });
+}
+
+function drawOverlay(S, kind) {
+  ctx.fillStyle = 'rgba(48,67,76,.38)'; ctx.fillRect(-OX / SC, -OY / SC, W / SC, H / SC);
+  const fl = at(S), last = G.lv === LEVELS.length - 1, lose = kind === 'lose';
+  const bw = 316, bx = (VW - bw) / 2, bh = lose ? 268 : 230, by = (VH - bh) / 2 - 30;
+  rr(bx, by, bw, bh, 14); ctx.fillStyle = PAL.white; ctx.fill(); ctx.strokeStyle = PAL.line; ctx.lineWidth = 1; ctx.stroke();
+  spr(lose ? 'blocked' : 'summit', VW / 2 - 24, by + 18, 48, 48);
+  txt(lose ? 'Тупик' : 'Вершина', VW / 2, by + 96, { size: 24, serif: true, align: 'center' });
+  const why = fl.door ? `Дверь ${fl.door}: медалей ${S.m} (нужно ${fl.door}), сила ${S.s} (нужно ${fl.door + 1})` : `Планка стража ${fl.guard} + ${S.m} = ${fl.guard + S.m}, сила ${S.s}`;
+  if (lose) {
+    txt(`На ${ORD(S.f + 1)} этаже не осталось ходов`, VW / 2, by + 122, { size: 13, align: 'center' });
+    txt(why, VW / 2, by + 142, { size: 11, color: PAL.muted, align: 'center' });
+    if (G.hist.length > 1) { txt('Вы вернётесь на ход назад.', VW / 2, by + 164, { size: 11, color: PAL.muted, align: 'center' }); txt('Медали и сила — как до последнего клика.', VW / 2, by + 181, { size: 11, color: PAL.muted, align: 'center' }); }
+    else txt('Уровень начнётся заново', VW / 2, by + 164, { size: 11, color: PAL.muted, align: 'center' });
+    const y = by + 204, canBack = G.hist.length > 1;
+    if (canBack) button(bx + 24, y, bw - 48 - 112, 44, 'Продолжить', true, () => { back(false); });
+    button(canBack ? bx + bw - 24 - 96 : bx + 24, y, canBack ? 96 : bw - 48, 44, 'Заново', !canBack, () => MERIT.restart());
+  } else {
+    txt('Уровень пройден', VW / 2, by + 122, { size: 14, weight: 600, align: 'center' });
+    txt(`Высота ${S.f + 1} × сила ${S.s} = ${gameScore(S)}`, VW / 2, by + 144, { size: 12, color: PAL.muted, align: 'center' });
+    const y = by + 168;
+    if (!last) { button(bx + 24, y, bw - 48 - 112, 44, 'Дальше', true, () => MERIT.load(G.lv + 2)); button(bx + bw - 24 - 96, y, 96, 44, 'Заново', false, () => MERIT.restart()); }
+    else { txt('Это последний уровень', VW / 2, by + 166, { size: 11, color: PAL.muted, align: 'center' }); button(bx + 24, y + 16, bw - 48, 44, 'Заново', true, () => MERIT.restart()); }
+  }
+}
+function button(x, y, w, h, label, primary, on) {
+  const onH = hoverOn('ov:' + label); rr(x, y, w, h, 8); ctx.fillStyle = primary ? (onH ? '#44575f' : PAL.ink) : (onH ? PAL.hover : PAL.white); ctx.fill(); ctx.strokeStyle = primary ? PAL.ink : PAL.blue; ctx.lineWidth = 1.5; ctx.stroke();
+  txt(label, x + w / 2, y + h / 2 + 1, { size: 13, weight: 600, color: primary ? PAL.white : PAL.ink, align: 'center', baseline: 'middle' });
+  hits.push({ id: 'ov:' + label, kind: 'btn', label, x, y, w, h, cx: x + w / 2, cy: y + h / 2, on });
+}
+
+// ---------- Журнал: копирование и показ ----------
+const jEl = document.getElementById('journal'), jText = document.getElementById('jtext');
+function copyText(text) {
+  const fallback = () => { const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.left = '-9999px'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e) { /* пусть скопируют вручную из окна */ } document.body.removeChild(ta); };
+  try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(fallback); else fallback(); } catch (e) { fallback(); }
+}
+function showJournal(copy) { const t = journalText(); jText.textContent = t; if (copy) copyText(t); jEl.classList.add('show'); }
+document.getElementById('jclose').addEventListener('click', () => jEl.classList.remove('show'));
+document.getElementById('jcopy').addEventListener('click', () => copyText(journalText()));
+document.getElementById('jclear').addEventListener('click', () => { J.levels = {}; J.started = Date.now(); J.openLevel(G.lv); saveJ(); jText.textContent = journalText(); schedule(); });
+
+// ---------- Ввод: касание или клик; на десктопе наведение показывает «на следующий ход» ----------
+function hitTest(e) {
+  const r = cv.getBoundingClientRect(), vx = (e.clientX - r.left - OX) / SC, vy = (e.clientY - r.top - OY) / SC;
+  for (let i = hits.length - 1; i >= 0; i--) { const t = hits[i]; if (vx >= t.x && vx <= t.x + t.w && vy >= t.y && vy <= t.y + t.h) return t; }
+  return null;
+}
+function act(t) {
+  if (t.kind === 'move') { MERIT.step(t.move); return; }
+  if (t.kind === 'btn') { t.on(); return; }
+  if (t.kind === 'obstacle') { const fl = at(cur()), ids = fl.door ? ['mv:заплатить', 'mv:выбить'] : ['mv:пройти']; anim.id = ids.find(id => hitMap.moves[id]) || ids[0]; anim.until = Date.now() + 900; schedule(); return; }   // подсветить кнопки двери/стража и чего не хватает
+  if (t.kind === 'past') { J.note(G.lv, 'passedTaps'); saveJ(); anim.id = 'past'; anim.until = Date.now() + 500; schedule(); }
+}
+cv.addEventListener('pointerdown', e => { down = hitTest(e); try { cv.setPointerCapture(e.pointerId); } catch (err) { /* не поддерживается */ } e.preventDefault(); });
+cv.addEventListener('pointerup', e => { const up = hitTest(e), t = down && up && down.id === up.id ? up : null; down = null; if (t) act(t); e.preventDefault(); });
+cv.addEventListener('pointercancel', () => { down = null; });
+cv.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; const t = hitTest(e), id = t ? t.id : null; if (id !== G.hover) { G.hover = id; cv.style.cursor = t ? 'pointer' : 'default'; schedule(); } });
+cv.addEventListener('pointerleave', () => { if (G.hover) { G.hover = null; schedule(); } });
+cv.addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('pagehide', () => { J.closeSegment(); saveJ(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { J.closeSegment(); saveJ(); } else J.resume(); });
+
+// ---------- Размер экрана: виртуальная сетка 390×800 масштабируется целиком, по центру, с учётом безопасных зон ----------
+function resize() {
+  W = window.innerWidth; H = window.innerHeight; DPR = Math.min(window.devicePixelRatio || 1, 3);
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR); cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  const pt = document.getElementById('pt'), pb = document.getElementById('pb');
+  safeTop = pt ? parseFloat(getComputedStyle(pt).height) || 0 : 0; safeBottom = pb ? parseFloat(getComputedStyle(pb).height) || 0 : 0;
+  SC = Math.max(0.5, Math.min(1.3, Math.min(W / VW, (H - safeTop - safeBottom) / VH)));
+  OX = (W - VW * SC) / 2; OY = safeTop + Math.max(0, (H - safeTop - safeBottom - VH * SC) / 2);
+  draw();
+}
+onChange = schedule;
+window.addEventListener('resize', resize);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
+resize();
+})();
+</script>
+</body>
+</html>

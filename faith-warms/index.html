@@ -1,0 +1,699 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#f0f5f5">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='10' y='10' width='44' height='44' rx='6' fill='%23b87532' fill-opacity='.15' stroke='%23b87532' stroke-width='3' stroke-dasharray='7 5'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23b87532'/%3E%3C/svg%3E">
+<title>Вера греет — видит ли игрокиня до шага, кого обратит и что растопит этот шаг (квадрат размаха R с диагоналями, каскад по людям) — и остаётся ли игра спокойной, несмотря на то, что обращение нельзя отменить?</title>
+<!--
+Вера греет · прототип (этап 7.2). Один файл, без библиотек и сети.
+Логика правил — mechanics/faith-warms/skeleton.js и levels.js, вставленные дословно (блоки 1–2); обёртка хука window.FAITH — блок 3.
+Спрайты — prototypes/faith-warms/assets.svg (сетка 128×128), встроены data-URL, чтобы файл открывался откуда угодно.
+-->
+<style>
+:root{--heat:#b87532;--ink:#334b55;--muted:#6d8289;--line:#bdcdd1;--paper:#fbfdfd;--bg:#f0f5f5}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none;-webkit-text-size-adjust:100%}
+.app{max-width:600px;margin:0 auto;padding:12px 12px calc(12px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:0 2px;min-height:34px}
+header h1{margin:0;font:400 22px/1.2 Georgia,"Times New Roman",serif;letter-spacing:-.5px}
+header .lv{display:flex;flex-direction:column;align-items:flex-end;gap:1px;color:var(--muted);font-size:14px;line-height:1.25;text-align:right}
+.board{width:100%;line-height:0;display:flex;justify-content:center}
+canvas{box-sizing:content-box;display:block;touch-action:none;outline:none;border:1px solid var(--line);border-radius:14px;background:var(--paper);box-shadow:0 5px 18px #334b550a}
+.buttons{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:15px;color:var(--ink);background:var(--paper);border:1px solid #b7c1b9;border-radius:10px;padding:10px 14px;min-height:44px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:active{background:#e3e9e8}
+button:disabled{opacity:.4;cursor:default}
+button.primary{background:#e3e9e8;border-color:#a0afa4}
+.hidden{display:none}
+.overlay{position:fixed;inset:0;background:#334b5566;display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.overlay.hidden{display:none}
+.sheet{background:var(--paper);border-radius:14px;padding:14px;width:100%;max-width:560px;display:flex;flex-direction:column;gap:10px;max-height:92vh}
+.sheet h2{margin:0;font:400 20px Georgia,"Times New Roman",serif}
+.sheet textarea{font:13px/1.45 ui-monospace,Menlo,monospace;color:var(--ink);width:100%;flex:1;min-height:40vh;border:1px solid var(--line);border-radius:8px;padding:8px;background:#f3f6f6;resize:none;-webkit-user-select:text;user-select:text}
+.sheet .note{color:var(--muted);font-size:14px;margin:0}
+</style>
+</head>
+<body>
+<div class="app">
+  <header><h1>Вера греет</h1><div class="lv"><span id="lv"></span><span id="lvname"></span></div></header>
+  <div class="board" id="board"><canvas id="c" role="img" aria-label="Поле: зимняя деревня, герой, люди, очаги и ледник"></canvas></div>
+  <div class="buttons">
+    <button id="undo" type="button">Отменить ход</button>
+    <button id="restart" type="button">Заново</button>
+    <button id="hint" type="button">Подсказка</button>
+    <button id="next" type="button" class="primary hidden">Дальше</button>
+    <button id="copy" type="button">Скопировать журнал</button>
+  </div>
+</div>
+<div class="overlay hidden" id="ov"><div class="sheet"><h2>Журнал плейтеста</h2><textarea id="jt" readonly></textarea><p class="note" id="jn"></p><button id="close" type="button">Закрыть</button></div></div>
+<script>
+(function () {
+'use strict';
+// ===== 1. mechanics/faith-warms/skeleton.js — дословно =====
+const module = { exports: {} };
+// Скелет «Вера греет» (передвигать × вера). Герой идёт по тропе и несёт веру; положить, отдать или взять вторую нельзя.
+// Сразу после шага, по порядку: (1) каждый пустой человек в R клетках от героя обретает веру навсегда — а с каскадом
+// веру ловит и пустой человек в R клетках от любого верующего, пока обращение не остановится; (2) очаг горит, пока
+// в R клетках от него стоит верующий (герой или обращённый), прочие гаснут; (3) если в R клетках от ледника оказался
+// верующий — снег тает, это проигрыш. Цель: после шага горят все очаги сразу. «В R клетках» — не дальше R по Чебышёву.
+// Знаки карты: . тропа, # не тропа, P старт, p человек, H очаг, G ледник.
+
+const DIRS = { вверх: [0, -1], вниз: [0, 1], влево: [-1, 0], вправо: [1, 0] };
+
+// Уровни — данными, ровно три: по одному на ситуацию карточки. Первый — вводный (intro: true). R — размах веры.
+const levels = [
+  { id: 'раздай', intro: true, R: 1, map: [          // 1. Раздай: пять очагов, семь человек, двух обходить незачем
+    '##H#H#H#H##',                                     // очаги стоят за людьми: с тропы до очага не достать
+    '##p#p#p#p##',
+    '#....P....#',
+    '###.###.###',                                     // ниша слева ведёт к пятому очагу, ниша справа — к двум бесполезным
+    '###.##p.p##',
+    '####p######',
+    '#####H#####' ] },
+  { id: 'с края', R: 2, map: [                         // 2. С края: ледник в центре, за ним два очага
+    '############',
+    '############',
+    '########H###',
+    '#####GG#####',
+    '#####GG##p##',                                    // человек сразу за краем зоны греет оба очага, снега не трогает
+    '######p#####',                                    // человек у снега — ловушка
+    '########H#p#',                                    // правый нижний — домино до человека за краем
+    '######p##..#',                                    // этот стоит вне зоны, но домино доходит до ловушки
+    '#P.........#',                                    // прямой путь по этому ряду обращает его — и топит снег
+    '##.######.##',
+    '##........##',                                    // безопасный путь — двумя рядами ниже
+    '############' ] },
+  { id: 'последняя клетка', R: 2, map: [               // 3. Последняя клетка: у очага все люди слишком близко к снегу
+    '############',
+    '#########.##',
+    '#######p#.##',                                    // столбец справа от очага — ложный короткий путь
+    '####GG###.##',
+    '####GG##H...',                                    // скамья — клетка справа от очага, единственная безопасная
+    '#######p#.#.',
+    '#H#######.#.',                                    // первый очаг — за спиной героя: обойти начинают с него
+    '#p#######.#.',
+    '##.P......#.',
+    '####pH###...' ] },
+];
+
+const at = (lv, x, y) => (lv.map[y] && lv.map[y][x]) || '#';
+const cells = (lv, ch) => { const out = []; lv.map.forEach((row, y) => [...row].forEach((c, x) => { if (c === ch) out.push([x, y]); })); return out; };
+const id = (x, y) => x + ',' + y;
+const xy = k => k.split(',').map(Number);
+const near = (R, a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])) <= R;
+
+// Состояние: клетка героя, обращённые (ключи клеток), горящие очаги, итоги такта. apply старое состояние не меняет.
+function init(level) { return { level, hero: cells(level, 'P')[0], believers: [], lit: [], melted: false, won: false }; }
+const hearths = S => cells(S.level, 'H');
+const faithful = S => [S.hero, ...S.believers.map(xy)];                        // герой и обращённые — все верующие
+const hot = (S, cell) => faithful(S).some(b => near(S.level.R, b, cell));       // стоит ли верующий в R клетках от клетки
+
+// Такт мира после шага: обращение (с каскадом — от верующего к верующему, пока не остановится), огни, снег.
+function tick(N) {
+  const grab = src => { for (const p of cells(N.level, 'p')) if (!N.believers.includes(id(...p)) && src(N).some(b => near(N.level.R, b, p))) N.believers.push(id(...p)); };
+  grab(() => [N.hero]);
+  if (N.level.cascade !== false) { let n; do { n = N.believers.length; grab(faithful); } while (N.believers.length !== n); }
+  N.lit = hearths(N).filter(h => hot(N, h)).map(h => id(...h));
+  N.melted = cells(N.level, 'G').some(g => hot(N, g));
+  N.won = !N.melted && N.lit.length === hearths(N).length;
+  return N;
+}
+
+// Ход — только шаг на соседнюю тропу; люди, очаги и лёд непроходимы. Пустой список при живой партии — проигрыш.
+function legal(S) {
+  if (over(S)) return [];
+  return Object.keys(DIRS).filter(m => '.P'.includes(at(S.level, S.hero[0] + DIRS[m][0], S.hero[1] + DIRS[m][1])));
+}
+function apply(S, move) {
+  const [dx, dy] = DIRS[move];
+  return tick({ ...S, hero: [S.hero[0] + dx, S.hero[1] + dy], believers: [...S.believers] });
+}
+
+const won = S => S.won;
+const over = S => S.won || S.melted;
+// Будущее зависит только от клетки героя и набора обращённых; огни и снег каждый такт пересчитываются.
+const key = S => S.hero.join(',') + '|' + [...S.believers].sort().join(';');
+
+const LEGEND = '@ герой с верой  ○ человек без веры  ● верующий  △ очаг погас  ▲ очаг горит  * ледник (снег)  . тропа  # не тропа';
+function render(S) {
+  const pic = S.level.map.map((row, y) => [...row].map((ch, x) => { const k = id(x, y);
+    if (k === id(...S.hero)) return '@';
+    if (ch === 'p') return S.believers.includes(k) ? '●' : '○';
+    if (ch === 'H') return S.lit.includes(k) ? '▲' : '△';
+    if (ch === 'G') return '*';
+    return ch === 'P' ? '.' : ch; }).join(''));
+  const status = `горит ${S.lit.length} из ${hearths(S).length}, уверовало ${S.believers.length}` + (S.melted ? ' — снег тает' : '');
+  return pic.join('\n') + '\n' + status + '\n' + LEGEND;
+}
+
+// Мера из карточки («Ближе к цели»): горит X из N очагов и число уверовавших; очаги старше.
+function score(S) { return S.lit.length * 1000 + S.believers.length; }
+
+module.exports = {
+  levels, init, legal, apply, won, over, key, render, score,
+  moveName: m => m,
+  PARAM: { name: 'размах веры R', get: lv => lv.R, set: (lv, v) => ({ ...lv, R: v }) },
+  ELEMENTS: [
+    { name: 'каскад', strip: lv => ({ ...lv, cascade: false }) },                                // веру ловит только от героя
+    { name: 'ледник', strip: lv => ({ ...lv, map: lv.map.map(r => r.replace(/G/g, '.')) }) },  // ни снега, ни запретной зоны
+  ],
+};
+
+const SK = module.exports;
+
+// ===== 2. mechanics/faith-warms/levels.js — дословно =====
+const EXTRA_LEVELS = (function (module) {
+// Дополнительные уровни «Вера греет» (этап 6) — сверх трёх из skeleton.js; тот же вид данных, та же логика.
+// Проверяет ведущий: node pipeline2/tools/skeleton_check.js faith-warms --levels mechanics/faith-warms/levels.js → levels.json.
+// Числа уровней — в levels.json; в spec.md эти уровни перечислены идеями. По одной новой идее на уровень.
+// Знаки карты: . тропа, # не тропа, P старт, p человек, H очаг, G ледник. «В R клетках» — квадрат по Чебышёву, стены теплу не помеха.
+module.exports = [
+  // 4. «Через забор»: люди и очаги сидят в верхней стене, к ним не подобраться — вера достаёт через стену на два шага.
+  //    Ледник в той же стене между дворами: по верхней строке не пройти, обход снизу.
+  { id: 'через забор', R: 2, map: [
+    '#############',
+    '#H#p##G##p#H#',
+    '#############',
+    '#P..........#',
+    '#...........#',
+    '#############' ] },
+
+  // 5. «Домино»: цепочка людей ведёт от очага к леднику — это одно целое. Первый в цепи стоит у очага и выглядит полезным,
+  //    но обращение домино доходит до снега. Очаг греет сам герой, слева от него; второй очаг — человек у колонки слева.
+  //    Правая колонка — ловушка для невнимательных, дымоходы над нижним рядом — у ледника в середине.
+  { id: 'домино', R: 2, map: [
+    '#############',
+    '#H###p#p#p#G#',
+    '#############',
+    '#...........#',
+    '##..#######.#',
+    '###.###G###.#',
+    '#.H.p######.#',
+    '#...##...##.#',
+    '#..........P#',
+    '#############' ] },
+
+  // 6. «Между»: два ледника — безопасна только полоса между ними. Первый очаг греёт человек за верхней стеной
+  //    (шаг в нишу на один шаг вверх), второй — человек в дальнем углу под нижним ледником.
+  { id: 'между', R: 2, map: [
+    '#############',
+    '#...GG#######',
+    '#p###########',
+    '#############',
+    '#H..........#',
+    '#P..........#',
+    '#...........#',
+    '#############',
+    '#......GG..p#',
+    '#........H..#',
+    '#############' ] },
+
+  // 7. «Широкий размах» (R = 3): один человек греет три очага сразу, но и запретная зона в три клетки —
+  //    наверху остаётся одна строка; нижний очаг греет человек сбоку, к нему спускаются по правой колонке.
+  { id: 'широкий размах', R: 3, map: [
+    '#############',
+    '###H#H#H#####',
+    '#####p#######',
+    '#...........#',
+    '#........#.##',
+    '#........#.##',
+    '#........#.##',
+    '#....G...#.##',
+    '#P.......#p##',
+    '#.......H####',
+    '#############' ] },
+
+  // 8. «Туда и обратно»: дальний очаг греёт человек в тупике наверху слева; у ближнего очага людей нет —
+  //    его зажжёт только герой, когда вернётся. Ледник и человек у снега — справа, туда идти не нужно.
+  { id: 'туда и обратно', R: 2, map: [
+    '###########',
+    '#Hp########',
+    '#.#########',
+    '#.####GG###',
+    '#.####GG###',
+    '#.####p####',
+    '#.........#',
+    '#....H....#',
+    '#....P....#',
+    '###########' ] },
+
+  // 9. «Каскад»: цепочка за стеной — герой трогает только первого (шаг в нишу под стартом), а вера сама бежит вниз
+  //    через забор и зажигает очаг во дворе. Второй очаг — человек за правой стеной, к нему шаг вниз в нишу.
+  //    Под коридором — клетки у ледника: шаг вниз там топит снег.
+  { id: 'каскад', R: 2, map: [
+    '#############',
+    '#P........###',
+    '#....##...#H#',
+    '#############',
+    '#p####G####p#',
+    '#############',
+    '#p###########',
+    '#pH##########',
+    '#############' ] },
+
+  // 10. «Выпускной»: всё вместе — очаг за забором слева, цепочка-ловушка вдоль верхней стены, ледник в середине,
+  //    шахта с человеком для ближнего очага; последний шаг — вверх слева, мимо цепочки не заходя.
+  { id: 'выпускной', R: 2, map: [
+    '#############',
+    '#Hp##p#p#p#G#',
+    '#...........#',
+    '#.###########',
+    '#...........#',
+    '#####.###G###',
+    '#####.#######',
+    '#####.p#H#.##',
+    '#..........P#',
+    '#############' ] },
+];
+
+return module.exports;
+})({ exports: {} });
+
+// ===== лист спрайтов prototypes/faith-warms/assets.svg — встроен, чтобы файл открывался откуда угодно =====
+const ATLAS = "\u003c?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\u003c!--\nВера греет — sprite atlas. Sheet 512 x 384 px; grid cells 128 x 128 px.\nOrigin: top left. Transparent background. Coordinates include the whole cell.\nhero              x=  0 y=  0 w=128 h=128 | Вы · вера всегда при вас\nperson            x=128 y=  0 w=128 h=128 | Человек без веры\nbeliever          x=256 y=  0 w=128 h=128 | Верующий · остаётся на месте\nhearth-off        x=384 y=  0 w=128 h=128 | Очаг погас\nhearth-on         x=  0 y=128 w=128 h=128 | Очаг горит\nglacier           x=128 y=128 w=128 h=128 | Ледник · снег сохранён\nglacier-melted    x=256 y=128 w=128 h=128 | Ледник · снег растаял\nbench             x=384 y=128 w=128 h=128 | Скамья · клетка (10, 4) уровня 3\npath              x=  0 y=256 w=128 h=128 | Тропа · проходимая клетка\nwall              x=128 y=256 w=128 h=128 | Стена · тепло проходит\nheat-area         x=256 y=256 w=128 h=128 | Квадрат размаха веры · растянуть до (2R+1) клеток\nunsafe-step       x=384 y=256 w=128 h=128 | Шаг растопит снег · накладка на тропу\nPalette: heat color #b87532 encodes only faith/heat and its direct effects.\nNo warm UI, victory, danger, clothing or decoration colors. Danger uses ink hatching.\nHero = believer plus a dark pointer under the feet; faith is not a carried object.\nHearth-on is heated by a believer; the hearth itself does not spread faith or heat.\nheat-area: stretch as an overlay over the exact Chebyshev square, clip to board.\nunsafe-step: overlay, not a new object or impassable tile. Melted ice stays impassable.\nBench is decoration of the planned final path cell (10,4), not a new action.\nSources: mechanics/faith-warms/{spec.md,sketch.md,skeleton.js,plans.md}.\n-->\n\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"384\" viewBox=\"0 0 512 384\" role=\"img\" aria-labelledby=\"atlas-title atlas-desc\" style=\"--heat:#b87532\">\n\u003ctitle id=\"atlas-title\">Вера греет — лист ассетов\u003c/title>\u003cdesc id=\"atlas-desc\">Двенадцать спрайтов в сетке четыре на три, каждая ячейка 128 на 128 пикселей. Координаты перечислены в комментарии.\u003c/desc>\n\u003cdefs>\u003csymbol id=\"s-hero\" viewBox=\"0 0 128 128\">\u003ctitle>Вы · вера всегда при вас\u003c/title>\u003cellipse cx=\"64\" cy=\"34\" rx=\"13\" ry=\"16\" fill=\"#fbfdfd\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cpath d=\"M51 29q1-18 14-17 12 1 13 19\" fill=\"#334b55\"/>\u003cpath d=\"M47 52q17-8 34 0l13 53H34z\" fill=\"#dce5e7\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cpath d=\"M64 55v49M47 107v10m34-10v10\" fill=\"none\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cpath d=\"m48 53 15 13 17-13\" fill=\"none\" stroke=\"#6d8289\" stroke-width=\"4\"/>\u003cpath d=\"m52 120 12-8 12 8\" fill=\"none\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cg data-rule=\"heat\">\u003ccircle cx=\"64\" cy=\"78\" r=\"8\" fill=\"var(--heat)\"/>\u003cpath d=\"M53 78h-4m30 0h-4\" stroke=\"var(--heat)\" stroke-width=\"3\"/>\u003c/g>\u003c/symbol>\n\u003csymbol id=\"s-person\" viewBox=\"0 0 128 128\">\u003ctitle>Человек без веры\u003c/title>\u003cellipse cx=\"64\" cy=\"34\" rx=\"13\" ry=\"16\" fill=\"#fbfdfd\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cpath d=\"M51 29q1-18 14-17 12 1 13 19\" fill=\"#334b55\"/>\u003cpath d=\"M47 52q17-8 34 0l13 53H34z\" fill=\"#dce5e7\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cpath d=\"M64 55v49M47 107v10m34-10v10\" fill=\"none\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cpath d=\"m48 53 15 13 17-13\" fill=\"none\" stroke=\"#6d8289\" stroke-width=\"4\"/>\u003ccircle cx=\"64\" cy=\"78\" r=\"8\" fill=\"#fbfdfd\" stroke=\"#334b55\" stroke-width=\"3\"/>\u003c/symbol>\n\u003csymbol id=\"s-believer\" viewBox=\"0 0 128 128\">\u003ctitle>Верующий · остаётся на месте\u003c/title>\u003cellipse cx=\"64\" cy=\"34\" rx=\"13\" ry=\"16\" fill=\"#fbfdfd\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cpath d=\"M51 29q1-18 14-17 12 1 13 19\" fill=\"#334b55\"/>\u003cpath d=\"M47 52q17-8 34 0l13 53H34z\" fill=\"#dce5e7\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cpath d=\"M64 55v49M47 107v10m34-10v10\" fill=\"none\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cpath d=\"m48 53 15 13 17-13\" fill=\"none\" stroke=\"#6d8289\" stroke-width=\"4\"/>\u003cg data-rule=\"heat\">\u003ccircle cx=\"64\" cy=\"78\" r=\"8\" fill=\"var(--heat)\"/>\u003cpath d=\"M53 78h-4m30 0h-4\" stroke=\"var(--heat)\" stroke-width=\"3\"/>\u003c/g>\u003c/symbol>\n\u003csymbol id=\"s-hearth-off\" viewBox=\"0 0 128 128\">\u003ctitle>Очаг погас\u003c/title>\u003cpath d=\"M23 109V52l41-29 41 29v57z\" fill=\"#dce5e7\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cpath d=\"M38 107V78a26 26 0 0 1 52 0v29\" fill=\"#fbfdfd\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cpath d=\"M19 110h90M34 47h60\" fill=\"none\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cpath d=\"m48 96 32 3m-30-9 28 11\" fill=\"none\" stroke=\"#6d8289\" stroke-width=\"5\"/>\u003c/symbol>\n\u003csymbol id=\"s-hearth-on\" viewBox=\"0 0 128 128\">\u003ctitle>Очаг горит\u003c/title>\u003cpath d=\"M23 109V52l41-29 41 29v57z\" fill=\"#dce5e7\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cpath d=\"M38 107V78a26 26 0 0 1 52 0v29\" fill=\"#fbfdfd\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cpath d=\"M19 110h90M34 47h60\" fill=\"none\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cg data-rule=\"heat\">\u003cpath d=\"M64 54c4 18 21 19 20 35-1 12-10 17-20 17S44 99 45 88c1-10 11-16 19-34Z\" fill=\"var(--heat)\"/>\u003cpath d=\"M62 83q14 13 2 19-12-3-2-19\" fill=\"#fbfdfd\"/>\u003c/g>\u003c/symbol>\n\u003csymbol id=\"s-glacier\" viewBox=\"0 0 128 128\">\u003ctitle>Ледник · снег сохранён\u003c/title>\u003cpath d=\"m12 96 15-45 25-19 17 9 20-9 28 62-22 14H36z\" fill=\"#c5dde4\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cpath d=\"m27 51 25-19 17 9 20-9 11 26-23-6-13 10-19-10-13 10z\" fill=\"#fbfdfd\"/>\u003cpath d=\"m52 32-7 32 15 13m29-45-6 36 13 15\" fill=\"none\" stroke=\"#6d8289\" stroke-width=\"3\"/>\u003cpath d=\"M20 102q38 18 90-2\" fill=\"none\" stroke=\"#fbfdfd\" stroke-width=\"6\"/>\u003c/symbol>\n\u003csymbol id=\"s-glacier-melted\" viewBox=\"0 0 128 128\">\u003ctitle>Ледник · снег растаял\u003c/title>\u003cpath d=\"M12 94q-1-16 25-19l14-9 20 7q44-5 44 16 7 23-45 22-54 5-58-17Z\" fill=\"#c5dde4\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cpath d=\"m38 77 10-30 19-7 15 34-18 10z\" fill=\"#fbfdfd\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cpath d=\"m63 44-8 25 17 3m-46 24h20m35 1h16\" fill=\"none\" stroke=\"#6d8289\" stroke-width=\"3\"/>\u003c/symbol>\n\u003csymbol id=\"s-bench\" viewBox=\"0 0 128 128\">\u003ctitle>Скамья · клетка (10, 4) уровня 3\u003c/title>\u003cpath d=\"M24 36h80v17H24zm-5 35h90v14H19z\" fill=\"#dce5e7\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cpath d=\"M29 54v18m70-18v18M29 86v23m70-23v23M24 44h80\" fill=\"none\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"s-path\" viewBox=\"0 0 128 128\">\u003ctitle>Тропа · проходимая клетка\u003c/title>\u003crect x=\"1\" y=\"1\" width=\"126\" height=\"126\" fill=\"#fbfdfd\" stroke=\"#bdcdd1\" stroke-width=\"2\"/>\u003cpath d=\"M15 100h10m55-68h16m-53 36h8\" stroke=\"#bdcdd1\" stroke-width=\"3\" stroke-linecap=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"s-wall\" viewBox=\"0 0 128 128\">\u003ctitle>Стена · тепло проходит\u003c/title>\u003crect x=\"1\" y=\"1\" width=\"126\" height=\"126\" fill=\"#dce5e7\" stroke=\"#bdcdd1\" stroke-width=\"2\"/>\u003cpath d=\"M1 43h126M1 85h126M43 1v42m42 0v42M43 85v42\" fill=\"none\" stroke=\"#bdcdd1\" stroke-width=\"3\"/>\u003c/symbol>\n\u003csymbol id=\"s-heat-area\" viewBox=\"0 0 128 128\">\u003ctitle>Квадрат размаха веры · растянуть до (2R+1) клеток\u003c/title>\u003cg data-rule=\"heat\">\u003crect x=\"1\" y=\"1\" width=\"126\" height=\"126\" fill=\"var(--heat)\" fill-opacity=\".13\" stroke=\"var(--heat)\" stroke-width=\"2\" stroke-dasharray=\"7 5\"/>\u003c/g>\u003c/symbol>\n\u003csymbol id=\"s-unsafe-step\" viewBox=\"0 0 128 128\">\u003ctitle>Шаг растопит снег · накладка на тропу\u003c/title>\u003crect x=\"5\" y=\"5\" width=\"118\" height=\"118\" rx=\"5\" fill=\"none\" stroke=\"#334b55\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003cpath d=\"m7 32 25-25M7 66 66 7M7 100 100 7m-66 116 89-89m-55 89 55-55m-21 55 21-21\" fill=\"none\" stroke=\"#334b55\" stroke-width=\"3\" opacity=\".45\"/>\u003cpath d=\"M64 31v43\" stroke=\"#334b55\" stroke-width=\"9\" stroke-linecap=\"round\"/>\u003ccircle cx=\"64\" cy=\"92\" r=\"5\" fill=\"#334b55\"/>\u003c/symbol>\u003c/defs>\n\u003cuse href=\"#s-hero\" x=\"0\" y=\"0\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#s-person\" x=\"128\" y=\"0\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#s-believer\" x=\"256\" y=\"0\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#s-hearth-off\" x=\"384\" y=\"0\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#s-hearth-on\" x=\"0\" y=\"128\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#s-glacier\" x=\"128\" y=\"128\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#s-glacier-melted\" x=\"256\" y=\"128\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#s-bench\" x=\"384\" y=\"128\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#s-path\" x=\"0\" y=\"256\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#s-wall\" x=\"128\" y=\"256\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#s-heat-area\" x=\"256\" y=\"256\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#s-unsafe-step\" x=\"384\" y=\"256\" width=\"128\" height=\"128\"/>\n\u003c/svg>\n";
+
+main();
+
+// ===== 3. Прототип: состояние партии, журнал плейтеста, хук window.FAITH (без экрана) =====
+function main() {
+  const ALL = SK.levels.concat(EXTRA_LEVELS);              // 1–3 — из skeleton.js, 4–10 — из levels.js, по порядку
+  const REPORT = [                                        // par и планы — из skeleton.json и levels.json (skeleton_check 2)
+    { par: 8, plan: ["вправо", "вправо", "влево", "влево", "влево", "влево", "вниз", "вниз"] },
+    { par: 12, plan: ["вправо", "вниз", "вниз", "вправо", "вправо", "вправо", "вправо", "вправо", "вправо", "вправо", "вверх", "вверх"] },
+    { par: 17, plan: ["влево", "вправо", "вправо", "вправо", "вправо", "вправо", "вправо", "вправо", "вниз", "вправо", "вправо", "вверх", "вверх", "вверх", "вверх", "вверх", "влево"] },
+    { par: 10, plan: ["вправо", "вниз", "вправо", "вправо", "вправо", "вправо", "вправо", "вправо", "вправо", "вверх"] },
+    { par: 14, plan: ["влево", "влево", "влево", "влево", "влево", "влево", "влево", "влево", "вверх", "вверх", "вверх", "вверх", "влево", "вверх"] },
+    { par: 13, plan: ["вправо", "вверх", "вниз", "вправо", "вправо", "вправо", "вправо", "вправо", "вправо", "вправо", "вправо", "вправо", "вниз"] },
+    { par: 16, plan: ["вверх", "вверх", "вверх", "вверх", "вверх", "вправо", "вправо", "вправо", "вправо", "вправо", "вправо", "вправо", "вправо", "вправо", "вниз", "вниз"] },
+    { par: 14, plan: ["влево", "влево", "вверх", "вверх", "влево", "влево", "вверх", "вверх", "вверх", "вниз", "вниз", "вниз", "вправо", "вправо"] },
+    { par: 10, plan: ["вниз", "вверх", "вправо", "вправо", "вправо", "вправо", "вправо", "вправо", "вправо", "вправо"] },
+    { par: 15, plan: ["влево", "влево", "влево", "влево", "влево", "влево", "вверх", "вверх", "вверх", "вверх", "влево", "влево", "влево", "влево", "вверх"] },
+  ];
+  const ARROW = { вверх: '↑', вниз: '↓', влево: '←', вправо: '→' };
+  const now = () => Date.now();
+  const G = { level: 1, cur: init(ALL[0]), history: [], hover: null, hint: null, anim: null, last: null, on: null, view: null, modal: false, ALL };
+  const emit = () => { if (G.on) G.on(); };
+
+  // ---- журнал плейтеста — по разделу спеки: по уровню время до первой победы, ходы, отмены (после чего), рестарты,
+  //      таяния (кто топил: герой / напрямую / каскадом; по диагонали), падения «горит», подсказки. Хранится в localStorage.
+  const JKEY = 'faith_journal_v1';
+  const J = { started: now(), cur: -1, segStart: 0, levels: {} };
+  const blank = () => ({ loads: 0, activeMs: 0, moves: 0, undos: 0, undoAfterMelt: 0, undoAfterQuiet: 0, undoAfterWin: 0, restarts: 0,
+    melts: 0, meltHero: 0, meltDirect: 0, meltCascade: 0, meltDiag: 0, drops: 0, hints: 0, hintsBeforeWin: 0, wins: 0, firstWinMs: null, firstWinMoves: null, seq: [] });
+  const rec = i => { const b = blank(), r = J.levels[i] = Object.assign(b, J.levels[i] || {}); if (!Array.isArray(r.seq)) r.seq = []; return r; };
+  const closeSegment = () => { if (J.cur >= 0) { rec(J.cur).activeMs += now() - J.segStart; J.cur = -1; } };
+  const openLevel = i => { closeSegment(); J.cur = i; J.segStart = now(); rec(i).loads++; };
+  const active = () => (typeof document === 'undefined' || !document.hidden) && !G.modal;
+  const resume = () => { closeSegment(); if (active()) { J.cur = G.level - 1; J.segStart = now(); } };
+  const pause = () => closeSegment();
+  const activeMs = i => rec(i).activeMs + (J.cur === i ? now() - J.segStart : 0);
+  const saveJ = () => { try { localStorage.setItem(JKEY, JSON.stringify({ started: J.started, levels: J.levels })); } catch (e) { /* без сохранения */ } };
+  const restoreJ = () => { try { const d = JSON.parse(localStorage.getItem(JKEY) || 'null'); if (d && d.levels && typeof d.levels === 'object') { J.started = d.started || J.started; J.levels = d.levels; } } catch (e) { /* повреждён — начинаем новый */ } };
+  G.pause = pause; G.resume = resume;
+
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return (a === 1 && b !== 11) ? one : (a >= 2 && a <= 4 && (b < 12 || b > 14)) ? few : many; };
+  const people = n => n + ' ' + plural(n, 'человек', 'человека', 'человек');
+  const hearthWord = n => n + ' ' + plural(n, 'очаг', 'очага', 'очагов');
+  const fmtDate = ts => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+
+  function journalText() {
+    const sec = ms => Math.round(ms / 1000);
+    const L = ['Вера греет — журнал плейтеста · начат ' + fmtDate(J.started)];
+    let wins = 0;
+    ALL.forEach((lv, i) => {
+      const r = J.levels[i];
+      const head = `Уровень ${i + 1} «${cap(lv.id)}» (R = ${lv.R})${lv.intro ? ', вводный' : ''}`;
+      if (!r || !r.loads) { L.push(head + ': не начат'); return; }
+      if (r.firstWinMs !== null && r.firstWinMs !== undefined) wins++;
+      const time = r.firstWinMs !== null && r.firstWinMs !== undefined ? `первая победа за ${sec(r.firstWinMs)} с (${r.firstWinMoves} ходов)` : `победы нет · в уровне ${sec(activeMs(i))} с`;
+      L.push(head + ': ' + time + ` · ходы ${r.moves} · отмены ${r.undos} (после снега ${r.undoAfterMelt}, после «не горит» ${r.undoAfterQuiet}, после победы ${r.undoAfterWin})` +
+        ` · рестарты ${r.restarts} · снег таял ${r.melts} (герой ${r.meltHero}, напрямую ${r.meltDirect}, каскадом ${r.meltCascade}; по диагонали ${r.meltDiag})` +
+        ` · «горит» упало ${r.drops} · подсказки ${r.hints}` + (r.firstWinMs !== null && r.firstWinMs !== undefined ? ` (до первой победы ${r.hintsBeforeWin})` : ''));
+      if (r.seq.length) L.push('  ' + (r.seq.length > 300 ? r.seq.slice(0, 150).join(' ') + ' … ' + r.seq.slice(-150).join(' ') : r.seq.join(' ')));
+    });
+    L.push(`Итого: побед в ${wins} из ${ALL.length} уровней`);
+    L.push('Пометки: → ← ↑ ↓ шаги · ●N обращений · ▲N очагов загорелось · △N очагов погасло · ✱ снег таял · ⟲ отмена · ⟳ заново · ? подсказка · ✓ победа');
+    return L.join('\n');
+  }
+
+  // ---- что изменит шаг m из положения S — тем же apply скелета: новые верующие в порядке обращения (сначала от героя, потом волнами
+  //      каскада), кто кого обратил, какие очаги загорятся (и кто их греет) или погаснут, какой лёд станет тёплым, кто топит снег
+  function forecast(S, m) {
+    const N = apply(S, m), R = N.level.R, old = new Set(S.believers), oldLit = new Set(S.lit), newLit = new Set(N.lit);
+    const fresh = N.believers.filter(k => !old.has(k));
+    const src = {};
+    fresh.forEach((k, i) => { const p = xy(k); src[k] = near(R, N.hero, p) ? null : (fresh.slice(0, i).find(f => near(R, xy(f), p)) || null); });
+    const heater = {}, litOn = N.lit.filter(k => !oldLit.has(k)), litOff = S.lit.filter(k => !newLit.has(k));
+    litOn.forEach(h => { const p = xy(h); const f = fresh.find(k => near(R, xy(k), p)); heater[h] = f || (near(R, N.hero, p) ? 'hero' : null); });
+    const ice = cells(N.level, 'G'), hotIce = ice.filter(g => hot(N, g));
+    const nearIce = p => hotIce.some(g => near(R, p, g));
+    const melts = N.melted ? { hero: nearIce(N.hero), direct: fresh.filter(k => near(R, N.hero, xy(k)) && nearIce(xy(k))), cascade: fresh.filter(k => !near(R, N.hero, xy(k)) && nearIce(xy(k))) } : null;
+    const diag = N.melted && [N.hero, ...fresh.map(xy)].some(p => ice.some(g => near(R, p, g) && p[0] !== g[0] && p[1] !== g[1]));
+    return { N, fresh, src, litOn, litOff, heater, hotIce, melts, diag };
+  }
+  G.forecast = forecast; G.now = now;
+
+  // ---- подсказка следующего шага: первый ход кратчайшей победной линии от положения (по тем же apply / legal / key скелета)
+  function solveFrom(S) {
+    const seen = new Set([key(S)]); let q = [{ S, first: null }], n = 0;
+    while (q.length && n < 50000) {
+      const nx = [];
+      for (const node of q) for (const m of legal(node.S)) {
+        const N = apply(node.S, m), first = node.first || m; n++;
+        if (N.won) return first;
+        const k = key(N); if (seen.has(k)) continue; seen.add(k); nx.push({ S: N, first });
+      }
+      q = nx;
+    }
+    return null;
+  }
+
+  // ---- хук: методы из раздела «Критерии приёмки (боты)» + тестовые names / cellXY / btnXY / plan, журнал и подсказка
+  function state() {
+    const S = G.cur;
+    return { level: G.level, id: S.level.id, intro: !!S.level.intro, R: S.level.R, hero: S.hero.slice(), believers: S.believers.slice(), lit: S.lit.slice(),
+      melted: S.melted, won: S.won, lost: S.melted, over: over(S), t: G.history.length };
+  }
+  function load(n) {
+    n = Math.max(1, Math.min(ALL.length, Math.floor(Number(n)) || 1));
+    G.level = n; G.cur = init(ALL[n - 1]); G.history = []; G.hover = null; G.hint = null; G.anim = null; G.last = null;
+    openLevel(n - 1); saveJ(); emit(); return state();
+  }
+  function step(m) {
+    if (typeof m !== 'string' || !legal(G.cur).includes(m)) return state();
+    const S = G.cur, F = forecast(S, m), r = rec(G.level - 1);
+    G.history.push(S); G.cur = F.N; G.hover = null; G.hint = null;
+    G.anim = { t0: now(), fresh: F.fresh, src: F.src, heater: F.heater, old: new Set(S.believers) };   // обращение покажем по цепочке
+    G.last = { m, F };
+    r.moves++;
+    r.seq.push(ARROW[m] + (F.fresh.length ? '●' + F.fresh.length : '') + (F.litOn.length ? '▲' + F.litOn.length : '') + (F.litOff.length ? '△' + F.litOff.length : '') +
+      (F.N.melted ? '✱' : '') + (F.N.won ? '✓' : ''));
+    if (F.N.melted) { r.melts++; if (F.melts.hero) r.meltHero++; if (F.melts.direct.length) r.meltDirect++; if (F.melts.cascade.length) r.meltCascade++; if (F.diag) r.meltDiag++; }
+    if (F.N.lit.length < S.lit.length) r.drops++;
+    if (F.N.won) { r.wins++; if (r.firstWinMs === null || r.firstWinMs === undefined) { r.firstWinMs = activeMs(G.level - 1); r.firstWinMoves = r.moves; } }
+    saveJ(); emit(); return state();
+  }
+  function undo() {                                      // ровно один шаг назад: обращения, огни и снег — как были
+    if (!G.history.length) return state();
+    const top = G.cur, r = rec(G.level - 1);
+    G.cur = G.history.pop(); G.hover = null; G.hint = null; G.anim = null; G.last = null;
+    r.undos++; if (top.melted) r.undoAfterMelt++; else if (top.won) r.undoAfterWin++; else r.undoAfterQuiet++;
+    r.seq.push('⟲'); saveJ(); emit(); return state();
+  }
+  function restart() {
+    const r = rec(G.level - 1);
+    if (G.history.length) { r.restarts++; r.seq.push('⟳'); }
+    G.cur = init(ALL[G.level - 1]); G.history = []; G.hover = null; G.hint = null; G.anim = null; G.last = null;
+    saveJ(); emit(); return state();
+  }
+  function hint() {                                      // подсветка клетки следующего шага; в журнал — что смотрели
+    const S = G.cur; if (over(S)) return null;
+    const m = solveFrom(S), r = rec(G.level - 1);
+    r.hints++; if (r.firstWinMs === null || r.firstWinMs === undefined) r.hintsBeforeWin++; r.seq.push('?');
+    G.hint = m; saveJ(); emit(); return m;
+  }
+
+  const H = {
+    load, state, legal: () => legal(G.cur).slice(), step, undo, restart,
+    names: () => legal(G.cur).map(m => ({ move: m, name: SK.moveName(m) })),
+    cellXY: m => (G.view ? G.view.cellXY(m) : null),
+    btnXY: label => (G.view ? G.view.btnXY(label) : null),
+    plan: () => REPORT[G.level - 1].plan.slice(),
+    journal: journalText,
+    hint,
+  };
+  (typeof window !== 'undefined' ? window : globalThis).FAITH = H;
+  if (typeof localStorage !== 'undefined') restoreJ();
+  load(1);                                               // старт — уровень 1
+  if (typeof document !== 'undefined') initUI(G, H);
+}
+
+// ===== Экран: canvas со спрайтами из assets.svg, касания, кнопки, журнал =====
+function initUI(G, H) {
+  const $ = s => document.getElementById(s);
+  const board = $('board'), canvas = $('c'), ctx = canvas.getContext('2d');
+  const el = { undo: $('undo'), restart: $('restart'), hint: $('hint'), next: $('next'), copy: $('copy'), close: $('close'), lv: $('lv'), lvname: $('lvname'), ov: $('ov'), jt: $('jt'), jn: $('jn') };
+  const FONT = '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
+  const INK = '#334b55', MUTED = '#6d8289', HEAT = '#b87532', PAPER = '#fbfdfd';
+  // координаты спрайтов — из комментария в начале assets.svg (лист 512 × 384, клетка 128)
+  const SHEET = { hero: [0, 0], person: [128, 0], believer: [256, 0], 'hearth-off': [384, 0], 'hearth-on': [0, 128], glacier: [128, 128], 'glacier-melted': [256, 128],
+    bench: [384, 128], path: [0, 256], wall: [128, 256], 'heat-area': [256, 256], 'unsafe-step': [384, 256] };
+  const FALLBACK = { hero: INK, person: '#dce5e7', believer: HEAT, 'hearth-off': '#dce5e7', 'hearth-on': HEAT, glacier: '#c5dde4', 'glacier-melted': '#c5dde4', path: PAPER, wall: '#e3e9e9', bench: '#dce5e7', 'unsafe-step': INK };
+  const img = new Image(); let ready = false;
+  img.onload = () => { ready = true; draw(); };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(ATLAS);
+  let geo = null, ptr = null, raf = 0;
+  const now = G.now;
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return (a === 1 && b !== 11) ? one : (a >= 2 && a <= 4 && (b < 12 || b > 14)) ? few : many; };
+  const people = n => n + ' ' + plural(n, 'человек', 'человека', 'человек');
+  const hearthWord = n => n + ' ' + plural(n, 'очаг', 'очага', 'очагов');
+
+  const frame = () => { raf = 0; draw(); };
+  G.on = () => { layout(); syncButtons(); if (!raf) raf = requestAnimationFrame(frame); };
+  const pageXY = (px, py) => { const r = canvas.getBoundingClientRect(); return [Math.round(r.left + canvas.clientLeft + window.scrollX + px), Math.round(r.top + canvas.clientTop + window.scrollY + py)]; };
+  G.view = {
+    cellXY(m) {                                          // центр клетки, куда ведёт ход m
+      const d = DIRS[m]; if (!d || !geo) return null;
+      const x = G.cur.hero[0] + d[0], y = G.cur.hero[1] + d[1];
+      if (x < 0 || y < 0 || x >= geo.cols || y >= geo.rows) return null;
+      return pageXY(geo.ox + x * geo.c + geo.c / 2, geo.oy + y * geo.c + geo.c / 2);
+    },
+    btnXY(label) {
+      const b = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === label);
+      if (!b || b.disabled || !b.getClientRects().length) return null;
+      const r = b.getBoundingClientRect();
+      return [Math.round(r.left + window.scrollX + r.width / 2), Math.round(r.top + window.scrollY + r.height / 2)];
+    },
+  };
+
+  // ---- геометрия: ширина листа, размер клетки, начало поля ----
+  function layout() {
+    const lv = G.cur.level, cols = lv.map[0].length, rows = lv.map.length;
+    const W = Math.max(280, Math.min(board.clientWidth - 2, 576));
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const c = Math.min(52, Math.floor((W - 10) / cols));
+    const ox = Math.round((W - cols * c) / 2), oy = 52, HH = oy + rows * c + 34;
+    geo = { W, H: HH, c, ox, oy, cols, rows };
+    if (canvas.clientWidth !== W || canvas.clientHeight !== HH) { canvas.style.width = W + 'px'; canvas.style.height = HH + 'px'; }
+    const bw = Math.round(W * dpr), bh = Math.round(HH * dpr);
+    if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  const cx = x => geo.ox + x * geo.c, cy = y => geo.oy + y * geo.c, cc = (x, y) => [cx(x) + geo.c / 2, cy(y) + geo.c / 2];
+  const target = (S, m) => [S.hero[0] + DIRS[m][0], S.hero[1] + DIRS[m][1]];
+
+  // ---- примитивы ----
+  function rr(x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+  function text(s, x, y, o) { o = o || {}; ctx.font = (o.weight || 400) + ' ' + (o.size || 15) + 'px ' + FONT; ctx.textAlign = o.align || 'left'; ctx.textBaseline = o.baseline || 'alphabetic'; ctx.fillStyle = o.color || INK; ctx.fillText(s, x, y); }
+  function spr(name, x, y, s, a) { if (a !== undefined) ctx.globalAlpha = a; if (ready) { const p = SHEET[name]; ctx.drawImage(img, p[0], p[1], 128, 128, x, y, s, s); } else { ctx.fillStyle = FALLBACK[name] || PAPER; ctx.fillRect(x + 1, y + 1, s - 2, s - 2); } if (a !== undefined) ctx.globalAlpha = 1; }
+  function dotted(x1, y1, x2, y2, color, a, p) { p = p === undefined ? 1 : p; if (!p) return; ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = color; ctx.lineWidth = 1.6; ctx.setLineDash([3, 4]); ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x1 + (x2 - x1) * p, y1 + (y2 - y1) * p); ctx.stroke(); ctx.restore(); }
+  function ring(x, y, r, color, a) { ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.stroke(); ctx.restore(); }
+  function badge(x, y, s, a) { const r = Math.max(6, geo.c * 0.26); ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = HEAT; ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill(); ctx.fillStyle = PAPER; ctx.font = '600 ' + Math.round(r * 1.3) + 'px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(s, x, y + 0.5); ctx.restore(); }
+  function cross(x, y, r, a) { ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = PAPER; ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x - r * 0.5, y - r * 0.5); ctx.lineTo(x + r * 0.5, y + r * 0.5); ctx.moveTo(x + r * 0.5, y - r * 0.5); ctx.lineTo(x - r * 0.5, y + r * 0.5); ctx.stroke(); ctx.restore(); }
+  function chevron(x, y, m, r, a) { const d = DIRS[m]; ctx.save(); if (a !== undefined) ctx.globalAlpha = a; ctx.translate(x, y); ctx.rotate(Math.atan2(d[1], d[0])); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(-r * 0.6, -r); ctx.lineTo(r * 0.6, 0); ctx.lineTo(-r * 0.6, r); ctx.stroke(); ctx.restore(); }
+  function hatch(x, y, s, a) {                           // тревога — штриховка чернилами (в листе ассетов тёплый цвет только для веры и тепла)
+    ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.rect(x + 1, y + 1, s - 2, s - 2); ctx.clip();
+    for (let d = -s; d <= s; d += 6) { ctx.moveTo(x + d, y); ctx.lineTo(x + d + s, y + s); }
+    ctx.stroke(); ctx.restore();
+  }
+  function check(x, y, r) { ctx.save(); ctx.strokeStyle = INK; ctx.lineWidth = 2.2; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(x - r, y); ctx.lineTo(x - r * 0.3, y + r * 0.7); ctx.lineTo(x + r, y - r * 0.7); ctx.stroke(); ctx.restore(); }
+  function heatSquare(x, y, R, strong) {                 // квадрат размаха R (диагонали внутри), обрезан по полю — как heat-area в листе
+    const c = geo.c, X = cx(x - R), Y = cy(y - R), S = (2 * R + 1) * c;
+    ctx.save(); ctx.beginPath(); ctx.rect(geo.ox, geo.oy, geo.cols * c, geo.rows * c); ctx.clip();
+    ctx.fillStyle = HEAT; ctx.globalAlpha = strong ? 0.17 : 0.13; ctx.fillRect(X, Y, S, S);
+    ctx.globalAlpha = strong ? 0.75 : 0.7; ctx.strokeStyle = HEAT; ctx.lineWidth = 1.5; ctx.setLineDash(strong ? [] : [5, 4]); ctx.strokeRect(X + 0.75, Y + 0.75, S - 1.5, S - 1.5);
+    ctx.restore();
+  }
+
+  // ---- отображаемое состояние: после шага обращение идёт по цепочке от героя к последнему обращённому ----
+  function shown() {
+    const S = G.cur, A = G.anim;
+    if (!A) return { bel: S.believers, lit: S.lit, melted: S.melted, done: true, t: Infinity, n: 0, at: () => Infinity };
+    const t = now() - A.t0, at = i => 300 + i * 240;
+    const bel = S.believers.filter(k => A.old.has(k)); let n = 0;
+    A.fresh.forEach((k, i) => { if (t >= at(i)) { bel.push(k); n = i + 1; } });
+    const lit = S.lit.filter(h => { const htr = A.heater[h]; return htr === undefined || htr === 'hero' || A.fresh.indexOf(htr) < n; });
+    const melted = S.melted && t >= at(A.fresh.length), done = t >= at(A.fresh.length) + 250;
+    return { bel, lit, melted, done, t, n, at };
+  }
+
+  // ---- поле ----
+  function drawStrip(S, D) {
+    const W = geo.W, hs = hearths(S), ice = cells(S.level, 'G'), isz = 18, gap = 4;
+    ctx.save(); ctx.fillStyle = HEAT; ctx.globalAlpha = 0.15; ctx.fillRect(16, 14, 18, 18); ctx.globalAlpha = 0.85; ctx.strokeStyle = HEAT; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]); ctx.strokeRect(16.5, 14.5, 17, 17); ctx.restore();
+    text('R = ' + S.level.R, 42, 29, { size: 17, weight: 500 });
+    let x = W - 16;
+    if (ice.length) { x -= isz; spr(D.melted ? 'glacier-melted' : 'glacier', x, 14, isz); x -= gap; }
+    for (let i = hs.length - 1; i >= 0; i--) { x -= isz; spr(D.lit.includes(id(hs[i][0], hs[i][1])) ? 'hearth-on' : 'hearth-off', x, 14, isz); x -= gap; }
+    if (D.done && !S.melted && hs.length && D.lit.length === hs.length) { x -= 16; check(x, 23, 7); }
+    text('Горит ' + D.lit.length + ' из ' + hs.length + ' очагов · уверовало ' + D.bel.length, W - 16, 45, { size: 13, align: 'right' });
+  }
+  function drawGrid(lv) {
+    const c = geo.c;
+    for (let y = 0; y < geo.rows; y++) for (let x = 0; x < geo.cols; x++) spr(at(lv, x, y) === '#' ? 'wall' : 'path', cx(x), cy(y), c);
+    if (lv.id === 'последняя клетка') spr('bench', cx(10), cy(4), c);   // скамья — украшение последней клетки плана, не действие
+  }
+  function drawHeat(S, D, hovF) {
+    heatSquare(S.hero[0], S.hero[1], S.level.R, false);
+    for (const k of D.bel) { const p = xy(k); heatSquare(p[0], p[1], S.level.R, false); }
+    if (hovF) {                                          // при нажатии/наведении — тёплая область после шага
+      heatSquare(hovF.N.hero[0], hovF.N.hero[1], S.level.R, true);
+      for (const k of hovF.fresh) { const p = xy(k); heatSquare(p[0], p[1], S.level.R, true); }
+    }
+  }
+  function drawObjects(lv, D, S) {
+    const c = geo.c;
+    for (let y = 0; y < geo.rows; y++) for (let x = 0; x < geo.cols; x++) {
+      const ch = at(lv, x, y), k = id(x, y);
+      if (ch === 'p') spr(D.bel.includes(k) ? 'believer' : 'person', cx(x), cy(y), c);
+      else if (ch === 'H') spr(D.lit.includes(k) ? 'hearth-on' : 'hearth-off', cx(x), cy(y), c);
+      else if (ch === 'G') spr(D.melted ? 'glacier-melted' : 'glacier', cx(x), cy(y), c);
+    }
+    spr('hero', cx(S.hero[0]), cy(S.hero[1]), c);
+  }
+
+  // ---- до хода: для каждой клетки, куда можно шагнуть, — что изменится ----
+  function drawForecast(S, hovF) {
+    const moves = legal(S);
+    for (const m of moves) { const F = hovF && G.hover === m ? hovF : G.forecast(S, m); drawStep(S, m, F, hovF && G.hover !== m ? 0.28 : 1); }
+  }
+  function drawStep(S, m, F, a) {
+    const c = geo.c, [tx, ty] = F.N.hero, [tcx, tcy] = cc(tx, ty);
+    ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]); rr(cx(tx) + 2, cy(ty) + 2, c - 4, c - 4, 4); ctx.stroke(); ctx.restore();
+    chevron(tcx, tcy, m, c * 0.2, a);
+    if (F.fresh.length && !F.N.melted) badge(tcx + c * 0.3, tcy - c * 0.3, String(F.fresh.length), a);    // сколько обретут веру
+    for (const k of F.fresh) {                           // цепочка обращения: от героя (куда шагнёт) или от обратившего — к обретшему веру
+      const s = F.src[k], [sx, sy] = s ? cc(xy(s)[0], xy(s)[1]) : [tcx, tcy], [bx, by] = cc(xy(k)[0], xy(k)[1]);
+      dotted(sx, sy, bx, by, HEAT, a * 0.95); ring(bx, by, c * 0.6, HEAT, a);
+    }
+    for (const h of F.litOn) { const htr = F.heater[h], [sx, sy] = htr && htr !== 'hero' ? cc(xy(htr)[0], xy(htr)[1]) : [tcx, tcy], [hx, hy] = cc(xy(h)[0], xy(h)[1]);
+      dotted(sx, sy, hx, hy, HEAT, a * 0.95); ring(hx, hy, c * 0.64, HEAT, a); }
+    for (const h of F.litOff) { const [hx, hy] = cc(xy(h)[0], xy(h)[1]); dotted(tcx, tcy, hx, hy, INK, a * 0.6); cross(hx + c * 0.3, hy - c * 0.3, c * 0.17, a); }
+    if (F.N.melted) {                                    // шаг топит снег: штриховка на клетке шага, льду и том, кто топит
+      spr('unsafe-step', cx(tx), cy(ty), c, a);
+      for (const g of F.hotIce) hatch(cx(g[0]), cy(g[1]), c, 0.45 * a);
+      const dist = (g, p) => Math.max(Math.abs(g[0] - p[0]), Math.abs(g[1] - p[1]));
+      for (const k of [...F.melts.direct, ...F.melts.cascade]) { const [bx, by] = xy(k), [mx, my] = cc(bx, by); hatch(cx(bx), cy(by), c, 0.45 * a);
+        const g = F.hotIce.reduce((b, q) => (dist(q, [bx, by]) < dist(b, [bx, by]) ? q : b));     // ближайший тёплый лёд
+        dotted(mx, my, cx(g[0]) + c / 2, cy(g[1]) + c / 2, INK, a * 0.6); }
+    }
+  }
+  function drawChain(S, D) {                             // после шага: цепочка растёт от героя к последнему обращённому
+    const c = geo.c, A = G.anim, [hx, hy] = cc(S.hero[0], S.hero[1]);
+    A.fresh.forEach((k, i) => { const s = A.src[k], [sx, sy] = s ? cc(xy(s)[0], xy(s)[1]) : [hx, hy], [bx, by] = cc(xy(k)[0], xy(k)[1]);
+      const p = D.t >= D.at(i) ? 1 : Math.max(0, Math.min(1, (D.t - (D.at(i) - 240)) / 240));
+      dotted(sx, sy, bx, by, HEAT, 0.95, p); if (D.t >= D.at(i)) ring(bx, by, c * 0.6, HEAT, 1); });
+  }
+  function drawHint(S) {
+    const m = G.hint; if (!m || !legal(S).includes(m)) return;
+    const [x, y] = target(S, m), c = geo.c;
+    ctx.save(); ctx.fillStyle = INK; ctx.globalAlpha = 0.14; rr(cx(x) + 1, cy(y) + 1, c - 2, c - 2, 5); ctx.fill(); ctx.globalAlpha = 1; ctx.strokeStyle = INK; ctx.lineWidth = 2.5; rr(cx(x) + 1.5, cy(y) + 1.5, c - 3, c - 3, 5); ctx.stroke(); ctx.restore();
+    chevron(...cc(x, y), m, c * 0.28);
+  }
+  function drawMelt(S) {                                 // снег таял: штриховка на льду и на том, кто топит
+    const c = geo.c, ice = cells(S.level, 'G'), melters = faithful(S).filter(b => ice.some(g => near(S.level.R, b, g)));
+    for (const g of ice) hatch(cx(g[0]), cy(g[1]), c, 0.3);
+    for (const p of melters) { if (p === S.hero) spr('unsafe-step', cx(p[0]), cy(p[1]), c, 0.9); else hatch(cx(p[0]), cy(p[1]), c, 0.45); }
+  }
+  function partsOf(m, F, fut) {
+    const parts = [];
+    if (F.fresh.length) parts.push(fut ? 'веру обретут ' + people(F.fresh.length) : 'веру обрели ' + people(F.fresh.length));
+    if (F.litOn.length) parts.push((F.litOn.length === 1 ? (fut ? 'загорится ' : 'загорелся ') : (fut ? 'загорятся ' : 'загорелись ')) + hearthWord(F.litOn.length));
+    if (F.litOff.length) parts.push((F.litOff.length === 1 ? (fut ? 'погаснет ' : 'погас ') : (fut ? 'погаснут ' : 'погасли ')) + hearthWord(F.litOff.length));
+    if (fut && F.N.melted) parts.push('снег растает');
+    if (F.N.won) parts.push('все очаги горят');
+    return cap(m) + ': ' + (parts.length ? parts.join(', ') : (fut ? 'ничего не изменится' : 'ничего не изменилось'));
+  }
+  function drawStatus(S, D) {
+    let s = '';
+    if (S.melted && D.melted) s = 'Снег растаял — отмените ход';
+    else if (S.won && D.done) s = G.level === G.ALL.length ? 'Все очаги горят — это был последний уровень' : 'Все очаги горят';
+    else if (!D.done && G.last) s = partsOf(G.last.m, G.last.F, false);
+    else if (G.hint && legal(S).includes(G.hint)) s = 'Следующий шаг — ' + G.hint;
+    else if (G.hover && legal(S).includes(G.hover)) s = partsOf(G.hover, G.forecast(S, G.hover), true);
+    else if (G.last) s = partsOf(G.last.m, G.last.F, false);
+    if (s) text(s, geo.W / 2, geo.H - 12, { size: 14, weight: 500, align: 'center' });
+  }
+  function draw() {
+    if (!geo) return;
+    const S = G.cur, D = shown(), lv = S.level;
+    ctx.clearRect(0, 0, geo.W, geo.H); ctx.fillStyle = PAPER; ctx.fillRect(0, 0, geo.W, geo.H);
+    drawStrip(S, D);
+    drawGrid(lv);
+    const hovF = (G.hover && !over(S) && D.done) ? G.forecast(S, G.hover) : null;
+    drawHeat(S, D, hovF);
+    drawObjects(lv, D, S);
+    if (D.done) {
+      if (G.anim) G.anim = null;
+      if (!over(S)) { drawForecast(S, hovF); if (G.hint) drawHint(S); }
+      if (S.melted) drawMelt(S);
+    } else { drawChain(S, D); if (!raf) raf = requestAnimationFrame(frame); }
+    drawStatus(S, D);
+  }
+
+  function syncButtons() {
+    const h = G.history.length > 0, S = G.cur;
+    el.undo.disabled = !h; el.restart.disabled = !h; el.hint.disabled = over(S);
+    el.next.classList.toggle('hidden', !(S.won && G.level < G.ALL.length));
+    el.lv.textContent = 'Уровень ' + G.level + ' из ' + G.ALL.length; el.lvname.textContent = cap(S.level.id);
+  }
+
+  // ---- управление: касание или клик по клетке; пока палец ведёт — прогноз шага этой клетки ----
+  function cellAt(e) {
+    if (!geo) return null;
+    const r = canvas.getBoundingClientRect(), px = e.clientX - r.left - canvas.clientLeft, py = e.clientY - r.top - canvas.clientTop;
+    return { x: Math.floor((px - geo.ox) / geo.c), y: Math.floor((py - geo.oy) / geo.c), px, py };
+  }
+  function moveAt(e) {
+    const p = cellAt(e); if (!p) return null;
+    const S = G.cur, direct = legal(S).find(m => target(S, m)[0] === p.x && target(S, m)[1] === p.y);
+    if (direct) return direct;
+    let best = null, bd = e.pointerType === 'mouse' ? 0 : geo.c * 0.6;   // палец неточен: берём ближайший допустимый шаг в радиусе 0,6 клетки
+    for (const m of legal(S)) { const [tx, ty] = target(S, m), d = Math.hypot(p.px - (cx(tx) + geo.c / 2), p.py - (cy(ty) + geo.c / 2)); if (d < bd) { bd = d; best = m; } }
+    return best;
+  }
+  function setHover(m) { if (G.hover === m) return; G.hover = m; if (!raf) draw(); }
+  canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button !== 0) return; ptr = e.pointerId; try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* без захвата */ } setHover(moveAt(e)); e.preventDefault(); });
+  canvas.addEventListener('pointermove', e => { if (ptr !== null && e.pointerId !== ptr) return; if (ptr === null && e.pointerType !== 'mouse') return; setHover(moveAt(e)); });
+  canvas.addEventListener('pointerup', e => { if (ptr !== e.pointerId) return; ptr = null; const m = moveAt(e); G.hover = null; if (m) H.step(m); else if (!raf) draw(); e.preventDefault(); });
+  canvas.addEventListener('pointercancel', e => { if (ptr === e.pointerId) ptr = null; G.hover = null; if (!raf) draw(); });
+  canvas.addEventListener('pointerleave', () => { if (ptr === null) { G.hover = null; if (!raf) draw(); } });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  el.undo.onclick = () => H.undo();
+  el.restart.onclick = () => H.restart();
+  el.hint.onclick = () => H.hint();
+  el.next.onclick = () => H.load(G.level + 1);
+  el.close.onclick = closeJournal;
+  el.copy.onclick = openJournal;
+  function openJournal() {
+    const text = H.journal();
+    el.jt.value = text; G.modal = true; G.pause(); el.ov.classList.remove('hidden');
+    let note;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        el.jn.textContent = '';
+        navigator.clipboard.writeText(text).then(() => { el.jn.textContent = 'Журнал скопирован в буфер обмена.'; }, () => { el.jn.textContent = 'Не удалось скопировать автоматически — выделите текст и скопируйте вручную.'; });
+        return;
+      }
+      el.jt.focus(); el.jt.select(); el.jt.setSelectionRange(0, text.length);
+      note = document.execCommand('copy') ? 'Журнал скопирован в буфер обмена.' : 'Выделите текст и скопируйте вручную.';
+    } catch (e) { note = 'Выделите текст и скопируйте вручную.'; }
+    el.jn.textContent = note;
+  }
+  function closeJournal() { G.modal = false; el.ov.classList.add('hidden'); G.resume(); }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) G.pause(); else G.resume(); });
+  window.addEventListener('resize', () => { layout(); draw(); });
+
+  layout(); syncButtons(); draw();
+}
+})();
+</script>
+</body>
+</html>

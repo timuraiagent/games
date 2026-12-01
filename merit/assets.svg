@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="atlas-title atlas-desc">
+<!--
+Заслуга в расход · atlas v1 · 512×512 px · 4×4 cells of 128×128 px.
+Coordinates: top-left origin; rectangles include transparent padding; no baked-in text/numbers.
+deed-ready       x=  0 y=  0 w=128 h=128 (symbol: s-deed-ready)
+deed-taken       x=128 y=  0 w=128 h=128 (symbol: s-deed-taken)
+medal            x=256 y=  0 w=128 h=128 (symbol: s-medal)
+invest           x=384 y=  0 w=128 h=128 (symbol: s-invest)
+door-closed      x=  0 y=128 w=128 h=128 (symbol: s-door-closed)
+door-paid        x=128 y=128 w=128 h=128 (symbol: s-door-paid)
+door-breached    x=256 y=128 w=128 h=128 (symbol: s-door-breached)
+guard            x=384 y=128 w=128 h=128 (symbol: s-guard)
+niche-closed     x=  0 y=256 w=128 h=128 (symbol: s-niche-closed)
+niche-open       x=128 y=256 w=128 h=128 (symbol: s-niche-open)
+power-full       x=256 y=256 w=128 h=128 (symbol: s-power-full)
+power-empty      x=384 y=256 w=128 h=128 (symbol: s-power-empty)
+floor-current    x=  0 y=384 w=128 h=128 (symbol: s-floor-current)
+floor-past       x=128 y=384 w=128 h=128 (symbol: s-floor-past)
+summit           x=256 y=384 w=128 h=128 (symbol: s-summit)
+blocked          x=384 y=384 w=128 h=128 (symbol: s-blocked)
+
+States: deed-ready / deed-taken = available / already taken (unavailable).
+door-paid = opened by payment; door-breached = opened by force.
+niche-open depicts the opened compartment; draw each remaining deed separately.
+Door price, guard base, medal count and live threshold are dynamic overlays, not sprite data.
+Door badge overlay anchor: (64,51); guard badge overlay anchor: (64,89), local cell coordinates.
+Scale uniformly. Suggested overlay text: 16px, centered, baseline middle, #30434c.
+Power: repeat power-full and power-empty to make exactly FIVE cells.
+Color contract: #a96826 / #f8eddb only mean an unmet requirement at current resources.
+Medals are silver-blue, never gold. No win/loss colors; victory uses summit + text.
+All cells have transparent backgrounds; optional non-exported grid is below (display=none).
+Grounding: mechanics/merit/{spec.md,sketch.md,skeleton.js,plans.md}.
+-->
+<title id="atlas-title">Заслуга в расход — лист спрайтов</title><desc id="atlas-desc">Шестнадцать векторных спрайтов в сетке 128 на 128. Координаты и правила использования — в начальном комментарии.</desc>
+<defs><symbol id="s-deed-ready" viewBox="0 0 128 128"><path d="M35 20h45l16 17v66H35z" fill="#f9fbfb" stroke="#5b7f90" stroke-width="3"/><path d="M80 20v18h16" fill="#dce7eb" stroke="#5b7f90" stroke-width="2"/><path d="M65 47v32m-16-16h32" fill="none" stroke="#5b7f90" stroke-width="7"/><path d="M48 91h31" stroke="#b9c7cc" stroke-width="3"/></symbol>
+<symbol id="s-deed-taken" viewBox="0 0 128 128"><path d="M35 20h45l16 17v66H35z" fill="none" stroke="#b9c7cc" stroke-width="2" stroke-dasharray="5 5"/><path d="m48 65 12 12 23-27" fill="none" stroke="#64757d" stroke-width="4"/></symbol>
+<symbol id="s-medal" viewBox="0 0 128 128"><path d="M44 14h17l6 33-20 7zm23 0h17l-3 40-20-7z" fill="#5b7f90"/><circle cx="64" cy="77" r="31" fill="#dce7eb" stroke="#5b7f90" stroke-width="3"/><circle cx="64" cy="77" r="23" fill="#f9fbfb" stroke="#b9c7cc" stroke-width="2"/><path d="M52 77h24M64 65v24" stroke="#5b7f90" stroke-width="3"/></symbol>
+<symbol id="s-invest" viewBox="0 0 128 128"><circle cx="34" cy="38" r="20" fill="#dce7eb" stroke="#5b7f90" stroke-width="3"/><path d="M25 38h18M34 29v18m19 34h33m-10-10 10 10-10 10" fill="none" stroke="#5b7f90" stroke-width="3"/><rect x="91" y="42" width="20" height="53" rx="5" fill="#5b7f90"/><rect x="91" y="24" width="20" height="12" rx="3" fill="none" stroke="#b9c7cc" stroke-width="2"/></symbol>
+<symbol id="s-door-closed" viewBox="0 0 128 128"><path d="M20 112V49a44 44 0 0 1 88 0v63" fill="#dce7eb" stroke="#b9c7cc" stroke-width="3"/><path d="M32 111V50a32 32 0 0 1 64 0v61z" fill="#5b7f90"/><path d="M40 101V52a24 24 0 0 1 48 0v49z" fill="none" stroke="#adc1ca" stroke-width="2"/><rect x="49" y="39" width="30" height="23" rx="4" fill="#f9fbfb"/><circle cx="83" cy="79" r="3" fill="#f9fbfb"/></symbol>
+<symbol id="s-door-paid" viewBox="0 0 128 128"><path d="M20 112V49a44 44 0 0 1 88 0v63" fill="#dce7eb" stroke="#b9c7cc" stroke-width="3"/><path d="M32 111V50a32 32 0 0 1 64 0v61" fill="#f9fbfb" stroke="#5b7f90" stroke-width="2"/><path d="m34 44 37-17v73l-37 11z" fill="#5b7f90"/><path d="M43 52v40" stroke="#adc1ca" stroke-width="2"/><circle cx="63" cy="73" r="3" fill="#f9fbfb"/></symbol>
+<symbol id="s-door-breached" viewBox="0 0 128 128"><path d="M20 112V49a44 44 0 0 1 88 0v63" fill="#dce7eb" stroke="#b9c7cc" stroke-width="3"/><path d="M32 111V50a32 32 0 0 1 64 0v61" fill="#f9fbfb"/><path d="M32 52q0-32 32-32l-8 26 9 19-20 22-13 24zm64 0Q96 20 70 20l8 25-7 21 13 12-6 33h18z" fill="#5b7f90"/><path d="m47 114 12-12 8 12zm25 0 10-11 13 11z" fill="#64757d"/></symbol>
+<symbol id="s-guard" viewBox="0 0 128 128"><path d="M26 103q2-34 24-39h28q22 5 24 39" fill="#dce7eb" stroke="#5b7f90" stroke-width="3"/><path d="M47 35q0-21 17-21t17 21v16q-4 18-17 18T47 51z" fill="#f4f7f7" stroke="#5b7f90" stroke-width="3"/><path d="M46 36q-2-26 18-26t18 26M53 43h5m12 0h5M59 56q5 4 10 0" fill="none" stroke="#5b7f90" stroke-width="3"/><rect x="49" y="78" width="30" height="22" rx="4" fill="#f9fbfb"/><path d="M20 106h88v12H20z" fill="#5b7f90"/></symbol>
+<symbol id="s-niche-closed" viewBox="0 0 128 128"><path d="M17 112V44a47 34 0 0 1 94 0v68z" fill="#dce7eb" stroke="#b9c7cc" stroke-width="3"/><path d="M30 99V45q34-27 68 0v54z" fill="#f4f7f7" stroke="#5b7f90" stroke-width="3"/><path d="M64 30v68" stroke="#b9c7cc" stroke-width="2"/><circle cx="55" cy="69" r="3" fill="#5b7f90"/><circle cx="73" cy="69" r="3" fill="#5b7f90"/><path d="M24 109h80" stroke="#5b7f90" stroke-width="4"/></symbol>
+<symbol id="s-niche-open" viewBox="0 0 128 128"><path d="M17 112V44a47 34 0 0 1 94 0v68z" fill="#dce7eb" stroke="#b9c7cc" stroke-width="3"/><path d="M30 99V45q34-27 68 0v54z" fill="#f9fbfb" stroke="#5b7f90" stroke-width="3"/><path d="m29 43-13-9v66l13-1zm70 0 13-9v66l-13-1z" fill="#5b7f90"/><path d="M35 84h58M28 108h72" stroke="#5b7f90" stroke-width="3"/></symbol>
+<symbol id="s-power-full" viewBox="0 0 128 128"><rect x="29" y="15" width="70" height="99" rx="12" fill="#5b7f90"/><path d="M42 99V31h44" fill="none" stroke="#adc1ca" stroke-width="3"/><path d="M53 63h22M64 52v22" stroke="#f9fbfb" stroke-width="3"/></symbol>
+<symbol id="s-power-empty" viewBox="0 0 128 128"><rect x="29" y="15" width="70" height="99" rx="12" fill="#f9fbfb" stroke="#b9c7cc" stroke-width="3"/><path d="M43 99V30h42" fill="none" stroke="#e9eef0" stroke-width="3"/></symbol>
+<symbol id="s-floor-current" viewBox="0 0 128 128"><path d="M10 36h108v61H10z" fill="#dce7eb" stroke="#5b7f90" stroke-width="3"/><path d="m17 54 15 12-15 12" fill="none" stroke="#5b7f90" stroke-width="4"/><path d="M10 104h108" stroke="#5b7f90" stroke-width="4"/></symbol>
+<symbol id="s-floor-past" viewBox="0 0 128 128"><path d="M10 36h108v61H10z" fill="#f1f4f4" stroke="#b9c7cc" stroke-width="2"/><path d="m17 45 35 43m-14-43 35 43m-14-43 35 43m-14-43 28 35" stroke="#b9c7cc" stroke-width="2"/><path d="M10 104h108" stroke="#b9c7cc" stroke-width="4"/></symbol>
+<symbol id="s-summit" viewBox="0 0 128 128"><path d="M14 105V52h17v16h18V52h30v16h18V52h17v53z" fill="#dce7eb" stroke="#5b7f90" stroke-width="3"/><path d="M22 114h84M64 42V14m-10 10 10-10 10 10" fill="none" stroke="#5b7f90" stroke-width="3"/><path d="M48 105V84a16 16 0 0 1 32 0v21" fill="#f9fbfb" stroke="#5b7f90" stroke-width="2"/></symbol>
+<symbol id="s-blocked" viewBox="0 0 128 128"><path d="m64 15 49 93H15z" fill="#f8eddb" stroke="#a96826" stroke-width="3"/><path d="M64 45v31" stroke="#a96826" stroke-width="6" stroke-linecap="round"/><circle cx="64" cy="91" r="4" fill="#a96826"/></symbol></defs>
+<use id="deed-ready" xlink:href="#s-deed-ready" x="0" y="0" width="128" height="128"/>
+<use id="deed-taken" xlink:href="#s-deed-taken" x="128" y="0" width="128" height="128"/>
+<use id="medal" xlink:href="#s-medal" x="256" y="0" width="128" height="128"/>
+<use id="invest" xlink:href="#s-invest" x="384" y="0" width="128" height="128"/>
+<use id="door-closed" xlink:href="#s-door-closed" x="0" y="128" width="128" height="128"/>
+<use id="door-paid" xlink:href="#s-door-paid" x="128" y="128" width="128" height="128"/>
+<use id="door-breached" xlink:href="#s-door-breached" x="256" y="128" width="128" height="128"/>
+<use id="guard" xlink:href="#s-guard" x="384" y="128" width="128" height="128"/>
+<use id="niche-closed" xlink:href="#s-niche-closed" x="0" y="256" width="128" height="128"/>
+<use id="niche-open" xlink:href="#s-niche-open" x="128" y="256" width="128" height="128"/>
+<use id="power-full" xlink:href="#s-power-full" x="256" y="256" width="128" height="128"/>
+<use id="power-empty" xlink:href="#s-power-empty" x="384" y="256" width="128" height="128"/>
+<use id="floor-current" xlink:href="#s-floor-current" x="0" y="384" width="128" height="128"/>
+<use id="floor-past" xlink:href="#s-floor-past" x="128" y="384" width="128" height="128"/>
+<use id="summit" xlink:href="#s-summit" x="256" y="384" width="128" height="128"/>
+<use id="blocked" xlink:href="#s-blocked" x="384" y="384" width="128" height="128"/>
+<path id="grid-guides" display="none" d="M128 0v512M256 0v512M384 0v512M0 128h512M0 256h512M0 384h512" fill="none" stroke="#b9c7cc"/>
+</svg>

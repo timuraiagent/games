@@ -1,0 +1,237 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="atlas-title atlas-desc">
+<!--
+Своя секунда / каталог спрайтов. Начало координат — левый верхний угол.
+Лист 512×512; 4×4 ячейки по 128×128; все координаты в пикселях.
+tile-free           x=  0 y=  0 w=128 h=128
+second-own          x=128 y=  0 w=128 h=128
+second-neighbor     x=256 y=  0 w=128 h=128
+table-empty-a       x=384 y=  0 w=128 h=128
+table-empty-b       x=  0 y=128 w=128 h=128
+guest-a-right       x=128 y=128 w=128 h=128
+guest-a-left        x=256 y=128 w=128 h=128
+guest-b-right       x=384 y=128 w=128 h=128
+guest-b-left        x=  0 y=256 w=128 h=128
+delay-right         x=128 y=256 w=128 h=128
+delay-left          x=256 y=256 w=128 h=128
+guest-waiting       x=384 y=256 w=128 h=128
+table-seated-a      x=  0 y=384 w=128 h=128
+table-seated-b      x=128 y=384 w=128 h=128
+touch               x=256 y=384 w=128 h=128
+undo                x=384 y=384 w=128 h=128
+Обрезать ровно по x,y,w,h. Локальные symbol имеют viewBox 0 0 128 128.
+delay-right/left — прозрачные накладки на гостя: янтарь означает ТОЛЬКО потерю одного такта на краю секунды.
+Своя секунда: сплошной ободок и ромб; соседки: прерывистый ободок, штрихи и x. Цвет не заменяет форму.
+guest-waiting — поза ожидания; реальный счёт w/W накладывает HUD. Буква гостя/столика — идентификатор пары.
+Фон прозрачный. Тонкая сетка — границы кадров, не часть игрового поля. Без внешних шрифтов и ресурсов.
+-->
+<title id="atlas-title">Своя секунда — лист спрайтов</title>
+<desc id="atlas-desc">Клетки, жетоны секунд, взрослые гости двух пар, столики с чашками, задержка, касание и отмена.</desc>
+<defs>
+<symbol id="tile-free" viewBox="0 0 128 128">
+<rect x="10" y="12" width="108" height="104" rx="12" fill="#f3f6f6" stroke="#cbd4d7" stroke-width="2"/>
+<path d="M20 42h88M20 86h88" stroke="#cbd4d7"/>
+</symbol>
+<symbol id="second-own" viewBox="0 0 128 128">
+<rect x="10" y="12" width="108" height="104" rx="12" fill="#e4edef" stroke="#527b7e" stroke-width="3"/>
+<circle cx="64" cy="64" r="34" fill="#ffffff" stroke="#527b7e" stroke-width="4"/>
+<path d="M64 43v21l13 8" fill="none" stroke="#527b7e" stroke-width="4" stroke-linecap="round"/>
+<path d="m64 101 7 7-7 7-7-7Z" fill="#527b7e"/>
+</symbol>
+<symbol id="second-neighbor" viewBox="0 0 128 128">
+<rect x="10" y="12" width="108" height="104" rx="12" fill="#f3f6f6" stroke="#667881" stroke-width="3" stroke-dasharray="7 5"/>
+<path d="m16 22 14-9m-14 28 36-28m37 102 23-18M16 107l8-7m24 15 64-46" stroke="#cbd4d7" stroke-width="3"/>
+<circle cx="64" cy="64" r="34" fill="#ffffff" stroke="#667881" stroke-width="4"/>
+<path d="M64 43v21l13 8m-22 30 18 12m0-12-18 12" fill="none" stroke="#667881" stroke-width="4" stroke-linecap="round"/>
+</symbol>
+<symbol id="table-empty-a" viewBox="0 0 128 128">
+<g stroke="#354952" stroke-width="3" stroke-linejoin="round">
+<path d="M7 48v38h16M121 48v38h-16" fill="none"/>
+<ellipse cx="64" cy="69" rx="39" ry="29" fill="#ffffff"/>
+<path d="M44 95v15m40-15v15"/>
+<circle cx="47" cy="69" r="9" fill="#e4edef"/>
+<path d="M54 66c9-5 9 11 0 6" fill="none"/>
+<circle cx="81" cy="69" r="9" fill="#e4edef"/>
+<path d="M88 66c9-5 9 11 0 6" fill="none"/>
+<text x="64" y="35" text-anchor="middle" font-size="23" font-family="sans-serif" stroke="none" fill="#354952">A</text>
+</g>
+</symbol>
+<symbol id="table-empty-b" viewBox="0 0 128 128">
+<g stroke="#354952" stroke-width="3" stroke-linejoin="round">
+<path d="M7 48v38h16M121 48v38h-16" fill="none"/>
+<ellipse cx="64" cy="69" rx="39" ry="29" fill="#ffffff"/>
+<path d="M44 95v15m40-15v15"/>
+<circle cx="47" cy="69" r="9" fill="#e4edef"/>
+<path d="M54 66c9-5 9 11 0 6" fill="none"/>
+<circle cx="81" cy="69" r="9" fill="#e4edef"/>
+<path d="M88 66c9-5 9 11 0 6" fill="none"/>
+<text x="64" y="35" text-anchor="middle" font-size="23" font-family="sans-serif" stroke="none" fill="#354952">B</text>
+</g>
+</symbol>
+<symbol id="guest-a-right" viewBox="0 0 128 128">
+<g stroke="#354952" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<path d="M53 20c-10 0-15 9-13 20l4 12h23l5-11c3-12-3-21-13-21Z" fill="#d4dadd"/>
+<path d="M40 34c-1-18 29-24 32-3l-12-4-6 11Z" fill="#354952"/>
+<path d="M47 52h18l12 15-6 29H41l-6-29Z" fill="#527b7e"/>
+<path d="m49 53 7 9 8-9" fill="none" stroke="#ffffff"/>
+<path d="m45 96-7 15m27-15 11 15" fill="none"/>
+<path d="m36 69-9 18m48-18 12 10" fill="none"/>
+<circle cx="56" cy="77" r="10" fill="#ffffff" stroke="none"/>
+<text x="56" y="82" text-anchor="middle" fill="#354952" stroke="none" font-size="14" font-family="sans-serif">A</text>
+<path d="M91 46h20m-7-7 8 7-8 7" fill="none"/>
+</g>
+</symbol>
+<symbol id="guest-a-left" viewBox="0 0 128 128">
+<g stroke="#354952" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<path d="M53 20c-10 0-15 9-13 20l4 12h23l5-11c3-12-3-21-13-21Z" fill="#d4dadd"/>
+<path d="M40 34c-1-18 29-24 32-3l-12-4-6 11Z" fill="#354952"/>
+<path d="M47 52h18l12 15-6 29H41l-6-29Z" fill="#527b7e"/>
+<path d="m49 53 7 9 8-9" fill="none" stroke="#ffffff"/>
+<path d="m45 96-7 15m27-15 11 15" fill="none"/>
+<path d="m36 69-9 18m48-18 12 10" fill="none"/>
+<circle cx="56" cy="77" r="10" fill="#ffffff" stroke="none"/>
+<text x="56" y="82" text-anchor="middle" fill="#354952" stroke="none" font-size="14" font-family="sans-serif">A</text>
+<path d="M24 46H8m7-7-8 7 8 7" fill="none"/>
+</g>
+</symbol>
+<symbol id="guest-b-right" viewBox="0 0 128 128">
+<g stroke="#354952" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<path d="M53 20c-10 0-15 9-13 20l4 12h23l5-11c3-12-3-21-13-21Z" fill="#d4dadd"/>
+<path d="M40 34c-1-18 29-24 32-3l-12-4-6 11Z" fill="#354952"/>
+<path d="M47 52h18l12 15-6 29H41l-6-29Z" fill="#64788e"/>
+<path d="m49 53 7 9 8-9" fill="none" stroke="#ffffff"/>
+<path d="m45 96-7 15m27-15 11 15" fill="none"/>
+<path d="m36 69-9 18m48-18 12 10" fill="none"/>
+<rect x="46" y="67" width="20" height="20" rx="2" fill="#ffffff" stroke="none"/>
+<text x="56" y="82" text-anchor="middle" fill="#354952" stroke="none" font-size="14" font-family="sans-serif">B</text>
+<path d="M91 46h20m-7-7 8 7-8 7" fill="none"/>
+</g>
+</symbol>
+<symbol id="guest-b-left" viewBox="0 0 128 128">
+<g stroke="#354952" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<path d="M53 20c-10 0-15 9-13 20l4 12h23l5-11c3-12-3-21-13-21Z" fill="#d4dadd"/>
+<path d="M40 34c-1-18 29-24 32-3l-12-4-6 11Z" fill="#354952"/>
+<path d="M47 52h18l12 15-6 29H41l-6-29Z" fill="#64788e"/>
+<path d="m49 53 7 9 8-9" fill="none" stroke="#ffffff"/>
+<path d="m45 96-7 15m27-15 11 15" fill="none"/>
+<path d="m36 69-9 18m48-18 12 10" fill="none"/>
+<rect x="46" y="67" width="20" height="20" rx="2" fill="#ffffff" stroke="none"/>
+<text x="56" y="82" text-anchor="middle" fill="#354952" stroke="none" font-size="14" font-family="sans-serif">B</text>
+<path d="M24 46H8m7-7-8 7 8 7" fill="none"/>
+</g>
+</symbol>
+<symbol id="delay-right" viewBox="0 0 128 128">
+<g data-rule="one-tick-delay" fill="#b87820" stroke="#b87820" stroke-width="4">
+<path d="M112 13v102"/>
+<rect x="75" y="15" width="7" height="24" rx="2" stroke="none"/>
+<rect x="89" y="15" width="7" height="24" rx="2" stroke="none"/>
+<path d="M90 89h22m-9-7 9 7-9 7" fill="none"/>
+</g>
+</symbol>
+<symbol id="delay-left" viewBox="0 0 128 128">
+<g data-rule="one-tick-delay" fill="#b87820" stroke="#b87820" stroke-width="4">
+<path d="M16 13v102"/>
+<rect x="32" y="15" width="7" height="24" rx="2" stroke="none"/>
+<rect x="46" y="15" width="7" height="24" rx="2" stroke="none"/>
+<path d="M38 89H16m9-7-9 7 9 7" fill="none"/>
+</g>
+</symbol>
+<symbol id="guest-waiting" viewBox="0 0 128 128">
+<g stroke="#354952" stroke-width="3" stroke-linecap="round">
+<path d="M53 20c-10 0-15 9-13 20l4 12h23l5-11c3-12-3-21-13-21Z" fill="#d4dadd"/>
+<path d="M40 34c-1-18 29-24 32-3l-12-4-6 11Z" fill="#354952"/>
+<path d="M43 53h24l9 41H36Z" fill="#527b7e"/>
+<path d="m37 72 19 10 18-10m-26 23v17m17-17v17" fill="none"/>
+<rect x="76" y="15" width="44" height="31" rx="9" fill="#ffffff"/>
+<text x="98" y="36" text-anchor="middle" fill="#354952" stroke="none" font-size="17" font-family="sans-serif">W</text>
+</g>
+</symbol>
+<symbol id="table-seated-a" viewBox="0 0 128 128">
+<g stroke="#354952" stroke-width="3" stroke-linejoin="round">
+<rect x="6" y="45" width="24" height="42" rx="8" fill="#527b7e"/>
+<rect x="98" y="45" width="24" height="42" rx="8" fill="#527b7e"/>
+<circle cx="18" cy="36" r="10" fill="#d4dadd"/>
+<circle cx="110" cy="36" r="10" fill="#d4dadd"/>
+<ellipse cx="64" cy="69" rx="39" ry="29" fill="#ffffff"/>
+<path d="M44 95v15m40-15v15"/>
+<circle cx="47" cy="69" r="9" fill="#e4edef"/>
+<path d="M54 66c9-5 9 11 0 6" fill="none"/>
+<circle cx="81" cy="69" r="9" fill="#e4edef"/>
+<path d="M88 66c9-5 9 11 0 6" fill="none"/>
+<text x="64" y="35" text-anchor="middle" font-size="23" font-family="sans-serif" stroke="none" fill="#354952">A</text>
+</g>
+</symbol>
+<symbol id="table-seated-b" viewBox="0 0 128 128">
+<g stroke="#354952" stroke-width="3" stroke-linejoin="round">
+<rect x="6" y="45" width="24" height="42" rx="8" fill="#64788e"/>
+<rect x="98" y="45" width="24" height="42" rx="8" fill="#64788e"/>
+<circle cx="18" cy="36" r="10" fill="#d4dadd"/>
+<circle cx="110" cy="36" r="10" fill="#d4dadd"/>
+<ellipse cx="64" cy="69" rx="39" ry="29" fill="#ffffff"/>
+<path d="M44 95v15m40-15v15"/>
+<circle cx="47" cy="69" r="9" fill="#e4edef"/>
+<path d="M54 66c9-5 9 11 0 6" fill="none"/>
+<circle cx="81" cy="69" r="9" fill="#e4edef"/>
+<path d="M88 66c9-5 9 11 0 6" fill="none"/>
+<text x="64" y="35" text-anchor="middle" font-size="23" font-family="sans-serif" stroke="none" fill="#354952">B</text>
+</g>
+</symbol>
+<symbol id="touch" viewBox="0 0 128 128">
+<g fill="#ffffff" stroke="#354952" stroke-width="3" stroke-linejoin="round">
+<circle cx="44" cy="29" r="19" fill="none" stroke-dasharray="3 4"/>
+<path d="M35 91 19 70c-8-11 1-18 9-11l10 9V29c0-13 16-13 16 0v27c14-7 32 0 37 13l-5 33H44Z"/>
+</g>
+</symbol>
+<symbol id="undo" viewBox="0 0 128 128">
+<path d="M34 40a39 39 0 1 1-7 46M34 40H10m24 0V16" fill="none" stroke="#354952" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+</symbol>
+</defs>
+<g id="sprite-tile-free" data-x="0" data-y="0" transform="translate(0 0)">
+<use href="#tile-free" width="128" height="128"/>
+</g>
+<g id="sprite-second-own" data-x="128" data-y="0" transform="translate(128 0)">
+<use href="#second-own" width="128" height="128"/>
+</g>
+<g id="sprite-second-neighbor" data-x="256" data-y="0" transform="translate(256 0)">
+<use href="#second-neighbor" width="128" height="128"/>
+</g>
+<g id="sprite-table-empty-a" data-x="384" data-y="0" transform="translate(384 0)">
+<use href="#table-empty-a" width="128" height="128"/>
+</g>
+<g id="sprite-table-empty-b" data-x="0" data-y="128" transform="translate(0 128)">
+<use href="#table-empty-b" width="128" height="128"/>
+</g>
+<g id="sprite-guest-a-right" data-x="128" data-y="128" transform="translate(128 128)">
+<use href="#guest-a-right" width="128" height="128"/>
+</g>
+<g id="sprite-guest-a-left" data-x="256" data-y="128" transform="translate(256 128)">
+<use href="#guest-a-left" width="128" height="128"/>
+</g>
+<g id="sprite-guest-b-right" data-x="384" data-y="128" transform="translate(384 128)">
+<use href="#guest-b-right" width="128" height="128"/>
+</g>
+<g id="sprite-guest-b-left" data-x="0" data-y="256" transform="translate(0 256)">
+<use href="#guest-b-left" width="128" height="128"/>
+</g>
+<g id="sprite-delay-right" data-x="128" data-y="256" transform="translate(128 256)">
+<use href="#delay-right" width="128" height="128"/>
+</g>
+<g id="sprite-delay-left" data-x="256" data-y="256" transform="translate(256 256)">
+<use href="#delay-left" width="128" height="128"/>
+</g>
+<g id="sprite-guest-waiting" data-x="384" data-y="256" transform="translate(384 256)">
+<use href="#guest-waiting" width="128" height="128"/>
+</g>
+<g id="sprite-table-seated-a" data-x="0" data-y="384" transform="translate(0 384)">
+<use href="#table-seated-a" width="128" height="128"/>
+</g>
+<g id="sprite-table-seated-b" data-x="128" data-y="384" transform="translate(128 384)">
+<use href="#table-seated-b" width="128" height="128"/>
+</g>
+<g id="sprite-touch" data-x="256" data-y="384" transform="translate(256 384)">
+<use href="#touch" width="128" height="128"/>
+</g>
+<g id="sprite-undo" data-x="384" data-y="384" transform="translate(384 384)">
+<use href="#undo" width="128" height="128"/>
+</g>
+<path d="M128 0v512M256 0v512M384 0v512M0 128h512M0 256h512M0 384h512" fill="none" stroke="#cbd4d7" stroke-width="0.5" opacity="0.45"/>
+</svg>

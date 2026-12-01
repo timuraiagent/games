@@ -1,0 +1,539 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#f5f7f7">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='6' y='6' width='52' height='52' rx='10' fill='%23e4edef' stroke='%23527b7e' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='15' fill='%23fff' stroke='%23527b7e' stroke-width='3'/%3E%3Cpath d='M32 22v10l6 4' fill='none' stroke='%23527b7e' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='m32 50 4 4-4 4-4-4z' fill='%23527b7e'/%3E%3C/svg%3E">
+<title>Своя секунда — увидит ли игрокиня без счётчика и подсказок, кому и сколько тактов не хватает до встречи, — или обязательный счёт в уме при W = 0 окажется напряжением, а не отдыхом?</title>
+<style>
+:root{--ink:#354952;--muted:#667881;--line:#cbd4d7;--paper:#f5f7f7;--white:#ffffff;--teal:#527b7e}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none;-webkit-text-size-adjust:100%}
+.app{max-width:900px;margin:0 auto;padding:12px 10px calc(12px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
+@media(min-width:700px) and (min-height:640px){body{display:flex;flex-direction:column}.app{margin:auto;padding-top:20px;padding-bottom:20px}}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:6px 14px;flex-wrap:wrap;padding:0 4px;min-height:28px}
+header h1{margin:0;font:400 22px/1.2 Georgia,"Times New Roman",serif;letter-spacing:-.5px}
+header .lv{display:flex;flex-direction:column;align-items:flex-end;gap:1px;color:var(--muted);font-size:14px;line-height:1.25;text-align:right}
+.board{width:100%;line-height:0}
+canvas{box-sizing:content-box;display:block;touch-action:none;outline:none;border:1px solid var(--line);border-radius:14px;background:#fafbfb;box-shadow:0 5px 18px #3549520a}
+.buttons{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:15px;color:var(--ink);background:var(--white);border:1px solid #b8c4c8;border-radius:10px;padding:10px 14px;min-height:44px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:active{background:#e6ebeb}
+button:disabled{opacity:.4;cursor:default}
+button.primary{background:#e4edef;border-color:#527b7e}
+button.hidden{display:none}
+.overlay{position:fixed;inset:0;background:#35495266;display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.overlay.hidden{display:none}
+.sheet{background:var(--white);border-radius:14px;padding:14px;width:100%;max-width:560px;display:flex;flex-direction:column;gap:10px;max-height:92vh}
+.sheet h2{margin:0;font-size:17px;font-weight:600;line-height:1.3}
+.sheet textarea{font:13px/1.45 ui-monospace,Menlo,monospace;color:var(--ink);width:100%;flex:1;min-height:40vh;border:1px solid var(--line);border-radius:8px;padding:8px;background:#f7f8f8;resize:none;-webkit-user-select:text;user-select:text}
+.sheet .note{color:var(--muted);font-size:14px;margin:0}
+</style>
+</head>
+<body>
+<div class="app">
+  <header><h1>Своя секунда</h1><div class="lv"><span id="lv"></span><span id="lvname"></span></div></header>
+  <div class="board" id="board"><canvas id="c"></canvas></div>
+  <div class="buttons">
+    <button id="undo" type="button">Отменить ход</button>
+    <button id="restart" type="button">Заново</button>
+    <button id="next" type="button" class="primary hidden">Дальше</button>
+    <button id="copy" type="button">Скопировать журнал</button>
+  </div>
+</div>
+<div class="overlay hidden" id="ov"><div class="sheet"><h2>Журнал плейтеста</h2><textarea id="jt" readonly></textarea><p class="note" id="jn"></p><button id="close" type="button">Закрыть</button></div></div>
+<script>
+(function () {
+'use strict';
+// ===== mechanics/own-second/skeleton.js — дословно =====
+const module = { exports: {} };
+// Скелет «Своя секунда» (присвоить × секунда). Веранда — ряд клеток, пары гостей идут навстречу к своему столику.
+// Ход один: взять свободную клетку — она навсегда твоя секунда; отказа от хода нет. Сразу идёт такт: каждый гость
+// шагает по направлению, кроме того, чей следующий шаг попадает в занятую секунду (твою или соседки) — он стоит
+// такт на её краю, — и того, кто ждёт у столика. Вошедший в свой столик ждёт второго W тактов, потом уходит —
+// пара разошлась (провал). Пара замкнута, когда оба у столика в один такт или второй вошёл, пока первый ждёт.
+// Карта уровня: '.' свободная клетка, 'x' секунда соседки, 'a'..'b' гости пары, 'A'..'B' её столик (гость идёт к своей букве).
+
+const levels = [
+  { id: 'короткая сторона', intro: true, w: 0, map: 'a...A.....a' },   // столик ближе к левому: задержи его двумя, W = 0
+  { id: 'чужие секунды', w: 1, map: '.ax..A.xx..a.' },                 // у соседки одна на быстром, две на медленном; W = 1 прощает такт
+  { id: 'мёртвые секунды', w: 0, map: 'ba.A.a.B......b.' },           // обе пары сходятся сами; путь пары b идёт через столик A
+];
+const upper = c => c.toUpperCase();
+const isGuest = c => c >= 'a' && c <= 'z' && c !== 'x';
+const isTable = c => c >= 'A' && c <= 'Z';
+const free = c => c === '.' || isGuest(c);                              // взять можно только свободную клетку (не столик, не секунда)
+const letter = (k, A) => String.fromCharCode((A ? 65 : 97) + (k >> 1)); // буква пары гостя k
+
+// Начальное состояние: гости (позиция, направление, сколько тактов прождал у столика, стоит ли на краю секунды), столики, взятые клетки.
+function init(level) {
+  const P = {};
+  [...level.map].forEach((c, i) => { if (isTable(c)) P[c] = { t: i, g: [] }; });
+  [...level.map].forEach((c, i) => { if (isGuest(c)) P[upper(c)].g.push({ p: i, d: Math.sign(P[upper(c)].t - i), w: 0, s: 0 }); });
+  const ps = Object.values(P);                                            // по порядку столиков слева направо; гость k — пары k >> 1
+  return { lv: level, t: 0, mine: [], g: ps.flatMap(x => x.g), tab: ps.map(x => x.t), done: ps.map(() => false), lost: false, won: false };
+}
+const seated = (S, k) => S.done[k >> 1];
+
+// Допустимые ходы: взять любую свободную клетку без гостя.
+function legal(S) {
+  if (S.won || S.lost) return [];
+  const occ = new Set(S.g.map(x => x.p));
+  return [...S.lv.map].map((c, i) => i).filter(i => free(S.lv.map[i]) && !S.mine.includes(i) && !occ.has(i));
+}
+
+// Ход игрока (клетка i стала твоей) и такт мира. Старое состояние не меняется.
+function apply(S, i) {
+  const N = { ...S, t: S.t + 1, mine: [...S.mine, i], g: S.g.map(x => ({ ...x })), done: [...S.done] };
+  const m = S.lv.map, W = S.lv.w, sec = j => N.mine.includes(j) || m[j] === 'x';
+  N.g.forEach((g, k) => {
+    const tab = N.tab[k >> 1];
+    if (N.done[k >> 1]) return;                                           // пара сидит
+    if (g.p === tab) { if (g.w < W) { g.w++; return; } g.w = W + 1; N.lost = true; }   // ждёт; прождал W — ушёл мимо: пара разошлась
+    const n = g.p + g.d;
+    if (g.s) g.s = 0;                                                     // простоял такт на краю — заходит на секунду, как в обычную клетку
+    else if (n < 0 || n >= m.length) { N.lost = true; return; }           // конец веранды
+    else if (sec(n)) { g.s = 1; return; }                                 // стоит такт на краю занятой секунды
+    g.p = n; g.w = 0;
+  });
+  N.g.forEach((g, k) => { const o = N.g[k ^ 1], q = k >> 1, t = N.tab[q];   // оба у столика после такта (вошёл, пока первый ждёт) — пара замкнута
+    if (!N.done[q] && g.p === t && o.p === t && g.w <= W && o.w <= W) N.done[q] = true; });
+  N.won = N.done.every(Boolean);
+  return N;
+}
+
+const won = S => S.won;
+const over = S => S.won || S.lost || legal(S).length === 0;
+// Одинаковые состояния — одинаковый ключ: гости, множество своих секунд, замкнутые пары, исход.
+const key = S => S.g.map(x => x.p + '.' + x.d + '.' + x.w + '.' + x.s).join(',') + '|' + [...S.mine].sort((a, b) => a - b).join(',') + '|' + S.done.join('') + (S.lost ? 'L' : '') + (S.won ? 'W' : '');
+
+// Текстовая картинка: ряд клеток по 4 знака, над ним номера клеток (ход — «клетка N»).
+const LEGEND = 'легенда: . свободная клетка  * своя секунда  x секунда соседки  A пустой столик пары A  A1 гость пары A ждёт у столика (прождал 1 такт из W)  [A] пара A сидит  a> <a гость и куда идёт  a=> <=a стоит на краю секунды: этот такт не шагнёт';
+function render(S) {
+  const m = S.lv.map, sec = j => j < 0 || j >= m.length || S.mine.includes(j) || m[j] === 'x';
+  const head = `такт ${S.t} · W = ${S.lv.w} · своих секунд ${S.mine.length} · за столиками ${S.done.filter(Boolean).length} из ${S.done.length}` + (S.won ? ' · ВСЕ ЗА СТОЛИКАМИ' : S.lost ? ' · ПАРА РАЗОШЛАСЬ' : '');
+  const row = [...m].map((c, i) => {
+    const k = S.g.findIndex((g, q) => !seated(S, q) && g.p === i);
+    if (k >= 0) { const g = S.g[k], L = letter(k); if (i === S.tab[k >> 1]) return ` ${letter(k, 1)}${g.w} `;   // ждёт у столика
+      return g.d > 0 ? (!g.s && sec(i + 1) ? ` ${L}=>` : ` ${L}> `) : (!g.s && sec(i - 1) ? `<=${L}` : ` <${L} `); }
+    if (isTable(c)) return S.done[c.charCodeAt(0) - 65] ? ` [${c}]` : ` ${c}  `;
+    return S.mine.includes(i) ? ' *  ' : c === 'x' ? ' x  ' : ' .  ';
+  });
+  return [head, [...m].map((_, i) => String(i).padStart(3) + ' ').join(''), row.join(''), LEGEND].join('\n');
+}
+
+module.exports = {
+  levels, init, legal, apply, won, over, key, render,
+  moveName: i => 'клетка ' + i,
+  invariant: S => S.mine.length === S.t,                               // своих секунд ровно столько, сколько прошло тактов
+  PARAM: { name: 'W — сколько тактов первый ждёт второго у столика', get: lv => lv.w, set: (lv, v) => ({ ...lv, w: Math.max(0, v) }) },
+  ELEMENTS: [{ name: 'вторая пара', strip: lv => ({ ...lv, map: lv.map.replace(/[bB]/g, '.') }) }],
+};
+const SK = module.exports;
+
+// ===== mechanics/own-second/levels.js — дословно =====
+const EXTRA_LEVELS = (function (module) {
+// Дополнительные уровни «Своя секунда» (этап 6) — сверх трёх из skeleton.js; тот же вид данных, та же логика.
+// Карта: '.' свободная клетка, 'x' секунда соседки, 'a'..'b' гости пары, 'A'..'B' её столик (столики слева направо по алфавиту).
+// Проверяет ведущий: node pipeline2/tools/skeleton_check.js own-second --levels mechanics/own-second/levels.js → levels.json.
+// Числа уровней — в levels.json; в spec.md эти уровни перечислены идеями. По одной новой идее на уровень.
+module.exports = [
+  // 4. «Общий отрезок»: быстрые гости обеих пар идут слева направо по одному отрезку перед столиком A — секунда там
+  //    задерживает обоих разом. Вести счёт по двум разностям сразу: общий отрезок гасит разницу пары A целиком
+  //    и большую часть разницы пары B; остаток — своей секундой на пути только гостя B.
+  { id: 'общий отрезок', w: 0, map: 'ba..A.B..a.....b' },
+
+  // 5. «Прощение»: W = 2 — разница приходов не обязана быть нулём. Быстрый гость идёт от правого края, и его
+  //    достаточно задержать на два такта меньше разницы: решение из «уравнять» становится «не разойтись»,
+  //    но лишняя секунда на медленной стороне съедает прощение.
+  { id: 'прощение', w: 2, map: 'a.......A...a' },
+
+  // 6. «Перехлёст»: быстрый гость пары A расходится вплотную с медленным гостем пары B; задержать его можно
+  //    только клеткой, которую гость B покидает в тот же такт, — секунда кладётся ровно в такт прихода.
+  //    Второй паре нужна своя секунда в первый такт: две разности, два первых такта.
+  { id: 'перехлёст', w: 0, map: '.a...Ab.a.B..b' },
+
+  // 7. «Парами»: пара сходится сама, а свободных клеток позади гостей нет — первый ход неизбежно живой.
+  //    Лишняя секунда на одной стороне уравновешивается парной на другой, по одной с каждой стороны.
+  { id: 'парами', w: 0, map: 'a....A....a' },
+
+  // 8. «Соседка перестаралась»: секунды соседки стоят на пути того, кто был ближе к столику, — теперь быстрый
+  //    другой, и свои секунды кладутся на противоположную сторону. Сначала считай чужое, потом добавляй своё.
+  { id: 'соседка перестаралась', w: 0, map: 'a.xx..A....a' },
+];
+  return module.exports;
+})({ exports: {} });
+
+// ===== prototypes/own-second/assets.svg — лист спрайтов целиком внутри файла: страница работает сама, и по file:// тоже =====
+const ASSETS_SVG = "\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\" role=\"img\" aria-labelledby=\"atlas-title atlas-desc\">\n\u003c!--\nСвоя секунда / каталог спрайтов. Начало координат — левый верхний угол.\nЛист 512×512; 4×4 ячейки по 128×128; все координаты в пикселях.\ntile-free           x=  0 y=  0 w=128 h=128\nsecond-own          x=128 y=  0 w=128 h=128\nsecond-neighbor     x=256 y=  0 w=128 h=128\ntable-empty-a       x=384 y=  0 w=128 h=128\ntable-empty-b       x=  0 y=128 w=128 h=128\nguest-a-right       x=128 y=128 w=128 h=128\nguest-a-left        x=256 y=128 w=128 h=128\nguest-b-right       x=384 y=128 w=128 h=128\nguest-b-left        x=  0 y=256 w=128 h=128\ndelay-right         x=128 y=256 w=128 h=128\ndelay-left          x=256 y=256 w=128 h=128\nguest-waiting       x=384 y=256 w=128 h=128\ntable-seated-a      x=  0 y=384 w=128 h=128\ntable-seated-b      x=128 y=384 w=128 h=128\ntouch               x=256 y=384 w=128 h=128\nundo                x=384 y=384 w=128 h=128\nОбрезать ровно по x,y,w,h. Локальные symbol имеют viewBox 0 0 128 128.\ndelay-right/left — прозрачные накладки на гостя: янтарь означает ТОЛЬКО потерю одного такта на краю секунды.\nСвоя секунда: сплошной ободок и ромб; соседки: прерывистый ободок, штрихи и x. Цвет не заменяет форму.\nguest-waiting — поза ожидания; реальный счёт w/W накладывает HUD. Буква гостя/столика — идентификатор пары.\nФон прозрачный. Тонкая сетка — границы кадров, не часть игрового поля. Без внешних шрифтов и ресурсов.\n-->\n\u003ctitle id=\"atlas-title\">Своя секунда — лист спрайтов\u003c/title>\n\u003cdesc id=\"atlas-desc\">Клетки, жетоны секунд, взрослые гости двух пар, столики с чашками, задержка, касание и отмена.\u003c/desc>\n\u003cdefs>\n\u003csymbol id=\"tile-free\" viewBox=\"0 0 128 128\">\n\u003crect x=\"10\" y=\"12\" width=\"108\" height=\"104\" rx=\"12\" fill=\"#f3f6f6\" stroke=\"#cbd4d7\" stroke-width=\"2\"/>\n\u003cpath d=\"M20 42h88M20 86h88\" stroke=\"#cbd4d7\"/>\n\u003c/symbol>\n\u003csymbol id=\"second-own\" viewBox=\"0 0 128 128\">\n\u003crect x=\"10\" y=\"12\" width=\"108\" height=\"104\" rx=\"12\" fill=\"#e4edef\" stroke=\"#527b7e\" stroke-width=\"3\"/>\n\u003ccircle cx=\"64\" cy=\"64\" r=\"34\" fill=\"#ffffff\" stroke=\"#527b7e\" stroke-width=\"4\"/>\n\u003cpath d=\"M64 43v21l13 8\" fill=\"none\" stroke=\"#527b7e\" stroke-width=\"4\" stroke-linecap=\"round\"/>\n\u003cpath d=\"m64 101 7 7-7 7-7-7Z\" fill=\"#527b7e\"/>\n\u003c/symbol>\n\u003csymbol id=\"second-neighbor\" viewBox=\"0 0 128 128\">\n\u003crect x=\"10\" y=\"12\" width=\"108\" height=\"104\" rx=\"12\" fill=\"#f3f6f6\" stroke=\"#667881\" stroke-width=\"3\" stroke-dasharray=\"7 5\"/>\n\u003cpath d=\"m16 22 14-9m-14 28 36-28m37 102 23-18M16 107l8-7m24 15 64-46\" stroke=\"#cbd4d7\" stroke-width=\"3\"/>\n\u003ccircle cx=\"64\" cy=\"64\" r=\"34\" fill=\"#ffffff\" stroke=\"#667881\" stroke-width=\"4\"/>\n\u003cpath d=\"M64 43v21l13 8m-22 30 18 12m0-12-18 12\" fill=\"none\" stroke=\"#667881\" stroke-width=\"4\" stroke-linecap=\"round\"/>\n\u003c/symbol>\n\u003csymbol id=\"table-empty-a\" viewBox=\"0 0 128 128\">\n\u003cg stroke=\"#354952\" stroke-width=\"3\" stroke-linejoin=\"round\">\n\u003cpath d=\"M7 48v38h16M121 48v38h-16\" fill=\"none\"/>\n\u003cellipse cx=\"64\" cy=\"69\" rx=\"39\" ry=\"29\" fill=\"#ffffff\"/>\n\u003cpath d=\"M44 95v15m40-15v15\"/>\n\u003ccircle cx=\"47\" cy=\"69\" r=\"9\" fill=\"#e4edef\"/>\n\u003cpath d=\"M54 66c9-5 9 11 0 6\" fill=\"none\"/>\n\u003ccircle cx=\"81\" cy=\"69\" r=\"9\" fill=\"#e4edef\"/>\n\u003cpath d=\"M88 66c9-5 9 11 0 6\" fill=\"none\"/>\n\u003ctext x=\"64\" y=\"35\" text-anchor=\"middle\" font-size=\"23\" font-family=\"sans-serif\" stroke=\"none\" fill=\"#354952\">A\u003c/text>\n\u003c/g>\n\u003c/symbol>\n\u003csymbol id=\"table-empty-b\" viewBox=\"0 0 128 128\">\n\u003cg stroke=\"#354952\" stroke-width=\"3\" stroke-linejoin=\"round\">\n\u003cpath d=\"M7 48v38h16M121 48v38h-16\" fill=\"none\"/>\n\u003cellipse cx=\"64\" cy=\"69\" rx=\"39\" ry=\"29\" fill=\"#ffffff\"/>\n\u003cpath d=\"M44 95v15m40-15v15\"/>\n\u003ccircle cx=\"47\" cy=\"69\" r=\"9\" fill=\"#e4edef\"/>\n\u003cpath d=\"M54 66c9-5 9 11 0 6\" fill=\"none\"/>\n\u003ccircle cx=\"81\" cy=\"69\" r=\"9\" fill=\"#e4edef\"/>\n\u003cpath d=\"M88 66c9-5 9 11 0 6\" fill=\"none\"/>\n\u003ctext x=\"64\" y=\"35\" text-anchor=\"middle\" font-size=\"23\" font-family=\"sans-serif\" stroke=\"none\" fill=\"#354952\">B\u003c/text>\n\u003c/g>\n\u003c/symbol>\n\u003csymbol id=\"guest-a-right\" viewBox=\"0 0 128 128\">\n\u003cg stroke=\"#354952\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n\u003cpath d=\"M53 20c-10 0-15 9-13 20l4 12h23l5-11c3-12-3-21-13-21Z\" fill=\"#d4dadd\"/>\n\u003cpath d=\"M40 34c-1-18 29-24 32-3l-12-4-6 11Z\" fill=\"#354952\"/>\n\u003cpath d=\"M47 52h18l12 15-6 29H41l-6-29Z\" fill=\"#527b7e\"/>\n\u003cpath d=\"m49 53 7 9 8-9\" fill=\"none\" stroke=\"#ffffff\"/>\n\u003cpath d=\"m45 96-7 15m27-15 11 15\" fill=\"none\"/>\n\u003cpath d=\"m36 69-9 18m48-18 12 10\" fill=\"none\"/>\n\u003ccircle cx=\"56\" cy=\"77\" r=\"10\" fill=\"#ffffff\" stroke=\"none\"/>\n\u003ctext x=\"56\" y=\"82\" text-anchor=\"middle\" fill=\"#354952\" stroke=\"none\" font-size=\"14\" font-family=\"sans-serif\">A\u003c/text>\n\u003cpath d=\"M91 46h20m-7-7 8 7-8 7\" fill=\"none\"/>\n\u003c/g>\n\u003c/symbol>\n\u003csymbol id=\"guest-a-left\" viewBox=\"0 0 128 128\">\n\u003cg stroke=\"#354952\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n\u003cpath d=\"M53 20c-10 0-15 9-13 20l4 12h23l5-11c3-12-3-21-13-21Z\" fill=\"#d4dadd\"/>\n\u003cpath d=\"M40 34c-1-18 29-24 32-3l-12-4-6 11Z\" fill=\"#354952\"/>\n\u003cpath d=\"M47 52h18l12 15-6 29H41l-6-29Z\" fill=\"#527b7e\"/>\n\u003cpath d=\"m49 53 7 9 8-9\" fill=\"none\" stroke=\"#ffffff\"/>\n\u003cpath d=\"m45 96-7 15m27-15 11 15\" fill=\"none\"/>\n\u003cpath d=\"m36 69-9 18m48-18 12 10\" fill=\"none\"/>\n\u003ccircle cx=\"56\" cy=\"77\" r=\"10\" fill=\"#ffffff\" stroke=\"none\"/>\n\u003ctext x=\"56\" y=\"82\" text-anchor=\"middle\" fill=\"#354952\" stroke=\"none\" font-size=\"14\" font-family=\"sans-serif\">A\u003c/text>\n\u003cpath d=\"M24 46H8m7-7-8 7 8 7\" fill=\"none\"/>\n\u003c/g>\n\u003c/symbol>\n\u003csymbol id=\"guest-b-right\" viewBox=\"0 0 128 128\">\n\u003cg stroke=\"#354952\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n\u003cpath d=\"M53 20c-10 0-15 9-13 20l4 12h23l5-11c3-12-3-21-13-21Z\" fill=\"#d4dadd\"/>\n\u003cpath d=\"M40 34c-1-18 29-24 32-3l-12-4-6 11Z\" fill=\"#354952\"/>\n\u003cpath d=\"M47 52h18l12 15-6 29H41l-6-29Z\" fill=\"#64788e\"/>\n\u003cpath d=\"m49 53 7 9 8-9\" fill=\"none\" stroke=\"#ffffff\"/>\n\u003cpath d=\"m45 96-7 15m27-15 11 15\" fill=\"none\"/>\n\u003cpath d=\"m36 69-9 18m48-18 12 10\" fill=\"none\"/>\n\u003crect x=\"46\" y=\"67\" width=\"20\" height=\"20\" rx=\"2\" fill=\"#ffffff\" stroke=\"none\"/>\n\u003ctext x=\"56\" y=\"82\" text-anchor=\"middle\" fill=\"#354952\" stroke=\"none\" font-size=\"14\" font-family=\"sans-serif\">B\u003c/text>\n\u003cpath d=\"M91 46h20m-7-7 8 7-8 7\" fill=\"none\"/>\n\u003c/g>\n\u003c/symbol>\n\u003csymbol id=\"guest-b-left\" viewBox=\"0 0 128 128\">\n\u003cg stroke=\"#354952\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n\u003cpath d=\"M53 20c-10 0-15 9-13 20l4 12h23l5-11c3-12-3-21-13-21Z\" fill=\"#d4dadd\"/>\n\u003cpath d=\"M40 34c-1-18 29-24 32-3l-12-4-6 11Z\" fill=\"#354952\"/>\n\u003cpath d=\"M47 52h18l12 15-6 29H41l-6-29Z\" fill=\"#64788e\"/>\n\u003cpath d=\"m49 53 7 9 8-9\" fill=\"none\" stroke=\"#ffffff\"/>\n\u003cpath d=\"m45 96-7 15m27-15 11 15\" fill=\"none\"/>\n\u003cpath d=\"m36 69-9 18m48-18 12 10\" fill=\"none\"/>\n\u003crect x=\"46\" y=\"67\" width=\"20\" height=\"20\" rx=\"2\" fill=\"#ffffff\" stroke=\"none\"/>\n\u003ctext x=\"56\" y=\"82\" text-anchor=\"middle\" fill=\"#354952\" stroke=\"none\" font-size=\"14\" font-family=\"sans-serif\">B\u003c/text>\n\u003cpath d=\"M24 46H8m7-7-8 7 8 7\" fill=\"none\"/>\n\u003c/g>\n\u003c/symbol>\n\u003csymbol id=\"delay-right\" viewBox=\"0 0 128 128\">\n\u003cg data-rule=\"one-tick-delay\" fill=\"#b87820\" stroke=\"#b87820\" stroke-width=\"4\">\n\u003cpath d=\"M112 13v102\"/>\n\u003crect x=\"75\" y=\"15\" width=\"7\" height=\"24\" rx=\"2\" stroke=\"none\"/>\n\u003crect x=\"89\" y=\"15\" width=\"7\" height=\"24\" rx=\"2\" stroke=\"none\"/>\n\u003cpath d=\"M90 89h22m-9-7 9 7-9 7\" fill=\"none\"/>\n\u003c/g>\n\u003c/symbol>\n\u003csymbol id=\"delay-left\" viewBox=\"0 0 128 128\">\n\u003cg data-rule=\"one-tick-delay\" fill=\"#b87820\" stroke=\"#b87820\" stroke-width=\"4\">\n\u003cpath d=\"M16 13v102\"/>\n\u003crect x=\"32\" y=\"15\" width=\"7\" height=\"24\" rx=\"2\" stroke=\"none\"/>\n\u003crect x=\"46\" y=\"15\" width=\"7\" height=\"24\" rx=\"2\" stroke=\"none\"/>\n\u003cpath d=\"M38 89H16m9-7-9 7 9 7\" fill=\"none\"/>\n\u003c/g>\n\u003c/symbol>\n\u003csymbol id=\"guest-waiting\" viewBox=\"0 0 128 128\">\n\u003cg stroke=\"#354952\" stroke-width=\"3\" stroke-linecap=\"round\">\n\u003cpath d=\"M53 20c-10 0-15 9-13 20l4 12h23l5-11c3-12-3-21-13-21Z\" fill=\"#d4dadd\"/>\n\u003cpath d=\"M40 34c-1-18 29-24 32-3l-12-4-6 11Z\" fill=\"#354952\"/>\n\u003cpath d=\"M43 53h24l9 41H36Z\" fill=\"#527b7e\"/>\n\u003cpath d=\"m37 72 19 10 18-10m-26 23v17m17-17v17\" fill=\"none\"/>\n\u003crect x=\"76\" y=\"15\" width=\"44\" height=\"31\" rx=\"9\" fill=\"#ffffff\"/>\n\u003ctext x=\"98\" y=\"36\" text-anchor=\"middle\" fill=\"#354952\" stroke=\"none\" font-size=\"17\" font-family=\"sans-serif\">W\u003c/text>\n\u003c/g>\n\u003c/symbol>\n\u003csymbol id=\"table-seated-a\" viewBox=\"0 0 128 128\">\n\u003cg stroke=\"#354952\" stroke-width=\"3\" stroke-linejoin=\"round\">\n\u003crect x=\"6\" y=\"45\" width=\"24\" height=\"42\" rx=\"8\" fill=\"#527b7e\"/>\n\u003crect x=\"98\" y=\"45\" width=\"24\" height=\"42\" rx=\"8\" fill=\"#527b7e\"/>\n\u003ccircle cx=\"18\" cy=\"36\" r=\"10\" fill=\"#d4dadd\"/>\n\u003ccircle cx=\"110\" cy=\"36\" r=\"10\" fill=\"#d4dadd\"/>\n\u003cellipse cx=\"64\" cy=\"69\" rx=\"39\" ry=\"29\" fill=\"#ffffff\"/>\n\u003cpath d=\"M44 95v15m40-15v15\"/>\n\u003ccircle cx=\"47\" cy=\"69\" r=\"9\" fill=\"#e4edef\"/>\n\u003cpath d=\"M54 66c9-5 9 11 0 6\" fill=\"none\"/>\n\u003ccircle cx=\"81\" cy=\"69\" r=\"9\" fill=\"#e4edef\"/>\n\u003cpath d=\"M88 66c9-5 9 11 0 6\" fill=\"none\"/>\n\u003ctext x=\"64\" y=\"35\" text-anchor=\"middle\" font-size=\"23\" font-family=\"sans-serif\" stroke=\"none\" fill=\"#354952\">A\u003c/text>\n\u003c/g>\n\u003c/symbol>\n\u003csymbol id=\"table-seated-b\" viewBox=\"0 0 128 128\">\n\u003cg stroke=\"#354952\" stroke-width=\"3\" stroke-linejoin=\"round\">\n\u003crect x=\"6\" y=\"45\" width=\"24\" height=\"42\" rx=\"8\" fill=\"#64788e\"/>\n\u003crect x=\"98\" y=\"45\" width=\"24\" height=\"42\" rx=\"8\" fill=\"#64788e\"/>\n\u003ccircle cx=\"18\" cy=\"36\" r=\"10\" fill=\"#d4dadd\"/>\n\u003ccircle cx=\"110\" cy=\"36\" r=\"10\" fill=\"#d4dadd\"/>\n\u003cellipse cx=\"64\" cy=\"69\" rx=\"39\" ry=\"29\" fill=\"#ffffff\"/>\n\u003cpath d=\"M44 95v15m40-15v15\"/>\n\u003ccircle cx=\"47\" cy=\"69\" r=\"9\" fill=\"#e4edef\"/>\n\u003cpath d=\"M54 66c9-5 9 11 0 6\" fill=\"none\"/>\n\u003ccircle cx=\"81\" cy=\"69\" r=\"9\" fill=\"#e4edef\"/>\n\u003cpath d=\"M88 66c9-5 9 11 0 6\" fill=\"none\"/>\n\u003ctext x=\"64\" y=\"35\" text-anchor=\"middle\" font-size=\"23\" font-family=\"sans-serif\" stroke=\"none\" fill=\"#354952\">B\u003c/text>\n\u003c/g>\n\u003c/symbol>\n\u003csymbol id=\"touch\" viewBox=\"0 0 128 128\">\n\u003cg fill=\"#ffffff\" stroke=\"#354952\" stroke-width=\"3\" stroke-linejoin=\"round\">\n\u003ccircle cx=\"44\" cy=\"29\" r=\"19\" fill=\"none\" stroke-dasharray=\"3 4\"/>\n\u003cpath d=\"M35 91 19 70c-8-11 1-18 9-11l10 9V29c0-13 16-13 16 0v27c14-7 32 0 37 13l-5 33H44Z\"/>\n\u003c/g>\n\u003c/symbol>\n\u003csymbol id=\"undo\" viewBox=\"0 0 128 128\">\n\u003cpath d=\"M34 40a39 39 0 1 1-7 46M34 40H10m24 0V16\" fill=\"none\" stroke=\"#354952\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n\u003c/symbol>\n\u003c/defs>\n\u003cg id=\"sprite-tile-free\" data-x=\"0\" data-y=\"0\" transform=\"translate(0 0)\">\n\u003cuse href=\"#tile-free\" width=\"128\" height=\"128\"/>\n\u003c/g>\n\u003cg id=\"sprite-second-own\" data-x=\"128\" data-y=\"0\" transform=\"translate(128 0)\">\n\u003cuse href=\"#second-own\" width=\"128\" height=\"128\"/>\n\u003c/g>\n\u003cg id=\"sprite-second-neighbor\" data-x=\"256\" data-y=\"0\" transform=\"translate(256 0)\">\n\u003cuse href=\"#second-neighbor\" width=\"128\" height=\"128\"/>\n\u003c/g>\n\u003cg id=\"sprite-table-empty-a\" data-x=\"384\" data-y=\"0\" transform=\"translate(384 0)\">\n\u003cuse href=\"#table-empty-a\" width=\"128\" height=\"128\"/>\n\u003c/g>\n\u003cg id=\"sprite-table-empty-b\" data-x=\"0\" data-y=\"128\" transform=\"translate(0 128)\">\n\u003cuse href=\"#table-empty-b\" width=\"128\" height=\"128\"/>\n\u003c/g>\n\u003cg id=\"sprite-guest-a-right\" data-x=\"128\" data-y=\"128\" transform=\"translate(128 128)\">\n\u003cuse href=\"#guest-a-right\" width=\"128\" height=\"128\"/>\n\u003c/g>\n\u003cg id=\"sprite-guest-a-left\" data-x=\"256\" data-y=\"128\" transform=\"translate(256 128)\">\n\u003cuse href=\"#guest-a-left\" width=\"128\" height=\"128\"/>\n\u003c/g>\n\u003cg id=\"sprite-guest-b-right\" data-x=\"384\" data-y=\"128\" transform=\"translate(384 128)\">\n\u003cuse href=\"#guest-b-right\" width=\"128\" height=\"128\"/>\n\u003c/g>\n\u003cg id=\"sprite-guest-b-left\" data-x=\"0\" data-y=\"256\" transform=\"translate(0 256)\">\n\u003cuse href=\"#guest-b-left\" width=\"128\" height=\"128\"/>\n\u003c/g>\n\u003cg id=\"sprite-delay-right\" data-x=\"128\" data-y=\"256\" transform=\"translate(128 256)\">\n\u003cuse href=\"#delay-right\" width=\"128\" height=\"128\"/>\n\u003c/g>\n\u003cg id=\"sprite-delay-left\" data-x=\"256\" data-y=\"256\" transform=\"translate(256 256)\">\n\u003cuse href=\"#delay-left\" width=\"128\" height=\"128\"/>\n\u003c/g>\n\u003cg id=\"sprite-guest-waiting\" data-x=\"384\" data-y=\"256\" transform=\"translate(384 256)\">\n\u003cuse href=\"#guest-waiting\" width=\"128\" height=\"128\"/>\n\u003c/g>\n\u003cg id=\"sprite-table-seated-a\" data-x=\"0\" data-y=\"384\" transform=\"translate(0 384)\">\n\u003cuse href=\"#table-seated-a\" width=\"128\" height=\"128\"/>\n\u003c/g>\n\u003cg id=\"sprite-table-seated-b\" data-x=\"128\" data-y=\"384\" transform=\"translate(128 384)\">\n\u003cuse href=\"#table-seated-b\" width=\"128\" height=\"128\"/>\n\u003c/g>\n\u003cg id=\"sprite-touch\" data-x=\"256\" data-y=\"384\" transform=\"translate(256 384)\">\n\u003cuse href=\"#touch\" width=\"128\" height=\"128\"/>\n\u003c/g>\n\u003cg id=\"sprite-undo\" data-x=\"384\" data-y=\"384\" transform=\"translate(384 384)\">\n\u003cuse href=\"#undo\" width=\"128\" height=\"128\"/>\n\u003c/g>\n\u003cpath d=\"M128 0v512M256 0v512M384 0v512M0 128h512M0 256h512M0 384h512\" fill=\"none\" stroke=\"#cbd4d7\" stroke-width=\"0.5\" opacity=\"0.45\"/>\n\u003c/svg>\n";
+
+main();
+
+// ===== Партия, журнал плейтеста и хук window.OWN_SECOND — без экрана =====
+function main() {
+  const ALL = SK.levels.concat(EXTRA_LEVELS);
+  // par и планы — из skeleton.json и levels.json (skeleton_check 2)
+  const REPORT = [
+    { par: 6, plan: ['клетка 1', 'клетка 2', 'клетка 0', 'клетка 8', 'клетка 7', 'клетка 6'] },
+    { par: 8, plan: ['клетка 0', 'клетка 3', 'клетка 1', 'клетка 4', 'клетка 9', 'клетка 10', 'клетка 11', 'клетка 12'] },
+    { par: 7, plan: ['клетка 15', 'клетка 0', 'клетка 1', 'клетка 2', 'клетка 11', 'клетка 4', 'клетка 5'] },
+    { par: 9, plan: ['клетка 2', 'клетка 0', 'клетка 3', 'клетка 1', 'клетка 12', 'клетка 5', 'клетка 10', 'клетка 9', 'клетка 8'] },
+    { par: 8, plan: ['клетка 9', 'клетка 10', 'клетка 0', 'клетка 1', 'клетка 2', 'клетка 3', 'клетка 4', 'клетка 5'] },
+    { par: 4, plan: ['клетка 11', 'клетка 6', 'клетка 0', 'клетка 1'] },
+    { par: 6, plan: ['клетка 1', 'клетка 6', 'клетка 0', 'клетка 8', 'клетка 2', 'клетка 3'] },
+    { par: 8, plan: ['клетка 7', 'клетка 9', 'клетка 0', 'клетка 8', 'клетка 1', 'клетка 10', 'клетка 11', 'клетка 4'] },
+  ];
+
+  const now = () => Date.now();
+  const G = { level: 1, cur: init(ALL[0]), history: [], preview: null, fail: null, view: null, on: null, modal: false, ALL,
+    // журнал плейтеста — по уровню: время до первой победы, ходы, отмены (в том числе после провала), рестарты, провалы (пара и такт), подсказки
+    log: ALL.map((lv, i) => ({ n: i + 1, id: lv.id, loaded: false, moves: 0, movesAtWin: null, undos: 0, undosAfterFail: 0, restarts: 0, fails: [], miss: 0, hints: 0, won: false, winMs: null, accumMs: 0, sinceMs: null, seq: [] })) };
+  // время уровня идёт, только пока страница видима и журнал не открыт
+  const active = () => (typeof document === 'undefined' || !document.hidden) && !G.modal;
+  const elapsed = r => r.accumMs + (r.sinceMs != null ? now() - r.sinceMs : 0);
+  const pause = r => { if (r.sinceMs != null) { r.accumMs += now() - r.sinceMs; r.sinceMs = null; } };
+  const resume = r => { if (r.sinceMs == null && active()) r.sinceMs = now(); };
+  G.pause = pause; G.resume = resume;
+  const emit = () => { if (G.on) G.on(); };
+  const ended = S => S.won || S.lost || over(S);
+
+  // гости, которые в следующий такт уйдут мимо столика или за край веранды: их пара — причина провала
+  const leaving = S => { const m = S.lv.map, W = S.lv.w, out = []; S.g.forEach((g, k) => { if (S.done[k >> 1]) return; if (g.p === S.tab[k >> 1]) { if (g.w >= W) out.push({ k, how: 'table' }); } else if (!g.s && (g.p + g.d < 0 || g.p + g.d >= m.length)) out.push({ k, how: 'edge' }); }); return out; };
+  const pairList = xs => [...new Set(xs.map(x => letter(x.k, true)))];
+
+  const state = () => { const S = G.cur; return { t: S.t, g: S.g.map(x => ({ ...x })), mine: S.mine.slice(), done: S.done.slice(), tab: S.tab.slice(), map: S.lv.map, w: S.lv.w, won: S.won, lost: S.lost, over: ended(S), level: G.level, id: S.lv.id, intro: !!S.lv.intro, pairs: S.done.length }; };
+
+  function journalText() {
+    const secs = ms => { const s = Math.round(ms / 1000); return s < 60 ? s + ' с' : Math.floor(s / 60) + ' мин ' + String(s % 60).padStart(2, '0') + ' с'; };
+    const L = ['Своя секунда — журнал плейтеста, ' + new Date().toLocaleString('ru-RU')];
+    G.log.forEach(r => {
+      if (!r.loaded) { L.push('Уровень ' + r.n + ' «' + r.id + '»: не начат'); return; }
+      const head = r.won ? 'первая победа за ' + secs(r.winMs) + ' · ходов до победы ' + r.movesAtWin : 'победы нет · на уровне ' + secs(elapsed(r));
+      const fails = r.fails.length ? r.fails.map(f => (f.pairs.length ? f.pairs.map(p => 'пара ' + p).join(', ') + ' — ' : '') + 'такт ' + f.t + ' (' + f.kind + ')').join('; ') : 'нет';
+      L.push('Уровень ' + r.n + ' «' + r.id + '»: ' + head + ' · ходы ' + r.moves + ' · отмены ' + r.undos + ' (после провала ' + r.undosAfterFail + ') · рестарты ' + r.restarts + ' · провалы: ' + fails + ' · касания мимо ' + r.miss + ' · подсказки ' + r.hints);
+      if (r.seq.length) L.push('  ' + (r.seq.length > 400 ? r.seq.slice(0, 200).join(' ') + ' … ' + r.seq.slice(-200).join(' ') : r.seq.join(' ')));
+    });
+    L.push('Пометки: × пара разошлась или гость ушёл с веранды · ∎ свободных клеток нет · ⟲ отмена · ⟳ заново · ✓ победа');
+    return L.join('\n');
+  }
+
+  const H = {
+    load(n) {
+      n = Math.max(1, Math.min(ALL.length, Math.floor(Number(n)) || 1));
+      const old = G.log[G.level - 1]; if (old.loaded) pause(old);
+      G.level = n; G.cur = init(ALL[n - 1]); G.history = []; G.preview = null; G.fail = null;
+      const r = G.log[n - 1]; r.loaded = true; resume(r);
+      emit(); return state();
+    },
+    state,
+    legal: () => legal(G.cur),
+    step(move) {
+      const i = Number(move);
+      if (!Number.isInteger(i) || !legal(G.cur).includes(i)) return null;
+      const prev = G.cur; G.history.push(prev); G.cur = apply(prev, i); G.preview = null;
+      const N = G.cur, r = G.log[G.level - 1], dead = ended(N) && !N.won; r.moves++;
+      const lv = leaving(prev); G.fail = null;
+      if (dead) {
+        const kind = N.lost ? (lv.some(x => x.how === 'table') ? 'пара разошлась' : 'гость ушёл с веранды') : 'свободных клеток нет';
+        G.fail = { t: N.t, pairs: pairList(lv), guests: lv.map(x => letter(x.k, true)), kind, edge: lv.some(x => x.how === 'edge') && !lv.some(x => x.how === 'table') };
+        r.fails.push({ t: N.t, pairs: G.fail.pairs.slice(), kind });
+      }
+      r.seq.push(String(i) + (N.won ? '✓' : N.lost ? '×' : dead ? '∎' : ''));
+      if (N.won && !r.won) { r.won = true; r.winMs = elapsed(r); r.movesAtWin = r.moves; }
+      emit(); return state();
+    },
+    undo() {
+      if (!G.history.length) return state();
+      const r = G.log[G.level - 1];
+      if (ended(G.cur) && !G.cur.won) r.undosAfterFail++;
+      r.undos++; r.seq.push('⟲');
+      G.cur = G.history.pop(); G.preview = null; G.fail = null;
+      emit(); return state();
+    },
+    restart() {
+      const r = G.log[G.level - 1];
+      if (G.history.length) { r.restarts++; r.seq.push('⟳'); }
+      G.cur = init(G.ALL[G.level - 1]); G.history = []; G.preview = null; G.fail = null;
+      emit(); return state();
+    },
+    // только для тестов, на игру не влияют
+    names: () => legal(G.cur).map(m => ({ move: m, name: SK.moveName(m) })),
+    cellXY(m) { return G.view ? G.view.cellXY(m) : null; },
+    btnXY(label) { return G.view ? G.view.btnXY(label) : null; },
+    plan: () => REPORT[G.level - 1].plan.slice(),
+    journal: journalText,
+  };
+  window.OWN_SECOND = H;
+  // касание по полю, не сделавшее хода (для журнала: пробует ли игрокиня «пропустить» ход)
+  G.miss = () => { G.log[G.level - 1].miss++; };
+  G.log[0].loaded = true; resume(G.log[0]);
+  if (typeof document !== 'undefined') initUI(G, H);
+}
+
+// ===== Экран: canvas со спрайтами из assets.svg, касания, кнопки, журнал =====
+function initUI(G, H) {
+  const $ = s => document.getElementById(s);
+  const board = $('board'), canvas = $('c'), ctx = canvas.getContext('2d');
+  const el = { undo: $('undo'), restart: $('restart'), next: $('next'), copy: $('copy'), lv: $('lv'), lvname: $('lvname'), ov: $('ov'), jt: $('jt'), jn: $('jn'), close: $('close') };
+  const FONT = '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
+  const INK = '#354952', MUTED = '#667881', LINE = '#cbd4d7', TEAL = '#527b7e', AMBER = '#b87820', BG = '#fafbfb', TILE = '#f3f6f6', WASH = 'rgba(82,123,126,0.17)';
+  // координаты спрайтов — из комментария в начале assets.svg (лист 512 × 512, клетка 128)
+  const SHEET = { 'tile-free': [0, 0], 'second-own': [128, 0], 'second-neighbor': [256, 0], 'table-empty-a': [384, 0], 'table-empty-b': [0, 128],
+    'guest-a-right': [128, 128], 'guest-a-left': [256, 128], 'guest-b-right': [384, 128], 'guest-b-left': [0, 256],
+    'delay-right': [128, 256], 'delay-left': [256, 256], 'guest-waiting': [384, 256],
+    'table-seated-a': [0, 384], 'table-seated-b': [128, 384], touch: [256, 384], undo: [384, 384] };
+  const img = new Image(); let ready = false;
+  img.onload = () => { ready = true; draw(); };
+  img.onerror = () => { ready = false; draw(); };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(ASSETS_SVG);
+  let geo = null, ptr = null;
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+  G.on = () => { layout(); syncButtons(); draw(); };
+  G.view = {
+    cellXY(m) {
+      if (!geo) return null; const i = Number(m);
+      if (!(Number.isInteger(i) && i >= 0 && i < geo.n)) return null;
+      const r = canvas.getBoundingClientRect();
+      return [Math.round(r.left + canvas.clientLeft + window.scrollX + geo.ox + i * geo.c + geo.c / 2), Math.round(r.top + canvas.clientTop + window.scrollY + geo.tileY + geo.tileH / 2)];
+    },
+    btnXY(label) {
+      const b = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === label);
+      if (!b || b.disabled || !b.getClientRects().length) return null;
+      const r = b.getBoundingClientRect();
+      return [Math.round(r.left + window.scrollX + r.width / 2), Math.round(r.top + window.scrollY + r.height / 2)];
+    },
+  };
+
+  // ---- геометрия: ширина листа, клетка, полосы ----
+  function layout() {
+    const n = G.cur.lv.map.length, dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const W = Math.max(280, Math.min(board.clientWidth - 2, n * 56 + 16));
+    const pad = 8, c = Math.floor((W - 2 * pad) / n), ox = Math.floor((W - n * c) / 2);
+    const gs = Math.max(30, Math.min(54, Math.round(c * 0.97)));
+    ctx.font = '500 14px ' + FONT;
+    const need = ctx.measureText('Такт 99 · W = 9 · Своих секунд 99').width + ctx.measureText('За столиками 9 из 9 пар').width + 24;
+    const hudTwo = need > W - 2 * pad;                        // HUD в две строки, если в одну не влезает
+    const ruleY = hudTwo ? 50 : 28;                            // первая из двух линий под HUD
+    const stripY = ruleY + 12, stripH = 20;                    // полоса подписей над клетками: w/W и «кто • такт»
+    const tileY = stripY + stripH + 2;
+    const tileH = Math.max(6 + gs + 8 + c + 6, Math.min(Math.round(3.0 * c), 180));
+    const topM = 6 + Math.round((tileH - (6 + gs + 8 + c + 6)) * 0.6);
+    const guestY = tileY + topM, arrowY = guestY + gs + 4, tokenY = guestY + gs + 8;
+    const numY = tileY + tileH + 16, statusY = numY + 24, HH = statusY + 8;
+    geo = { W, H: HH, c, ox, n, gs, pad, hudTwo, ruleY, stripY, tileY, tileH, guestY, arrowY, tokenY, numY, statusY };
+    if (canvas.clientWidth !== W || canvas.clientHeight !== HH) {
+      canvas.style.width = W + 'px'; canvas.style.height = HH + 'px';
+      canvas.width = Math.round(W * dpr); canvas.height = Math.round(HH * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  // ---- примитивы ----
+  function rr(x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r); ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath(); }
+  function text(s, x, y, o) { o = o || {}; ctx.font = (o.weight || 400) + ' ' + (o.size || 13) + 'px ' + FONT; ctx.textAlign = o.align || 'left'; ctx.textBaseline = o.baseline || 'alphabetic'; ctx.fillStyle = o.color || INK; ctx.fillText(s, x, y); }
+  function line(x1, y1, x2, y2, color, w, dash) { ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = w; if (dash) ctx.setLineDash(dash); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.restore(); }
+  function arrow(x1, x2, y, d, color, dash) {                       // пунктирная стрелка по направлению гостя, с наконечником
+    line(x1, y, x2 - d * 5, y, color, 1.5, dash || [3, 4]);
+    ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(x2, y); ctx.lineTo(x2 - d * 6, y - 3.5); ctx.lineTo(x2 - d * 6, y + 3.5); ctx.closePath(); ctx.fill();
+  }
+  function spr(name, x, y, s) {
+    if (ready) { const p = SHEET[name]; if (!p) return; ctx.drawImage(img, p[0], p[1], 128, 128, x, y, s, s); return; }
+    // пока лист не загрузился — пятна того же смысла
+    const k = name.split('-')[0]; ctx.lineWidth = 1.5;
+    if (k === 'second') { rr(x + s * .08, y + s * .1, s * .84, s * .8, s * .1); ctx.fillStyle = name === 'second-own' ? '#e4edef' : TILE; ctx.fill(); ctx.strokeStyle = name === 'second-own' ? TEAL : MUTED; ctx.stroke(); }
+    else if (k === 'table') { ctx.beginPath(); ctx.ellipse(x + s / 2, y + s * .54, s * .3, s * .23, 0, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = INK; ctx.stroke(); }
+    else if (k === 'guest') { rr(x + s * .3, y + s * .4, s * .4, s * .45, s * .1); ctx.fillStyle = name.indexOf('-b-') > 0 ? '#64788e' : TEAL; ctx.fill(); ctx.strokeStyle = INK; ctx.stroke(); ctx.beginPath(); ctx.arc(x + s * .5, y + s * .28, s * .14, 0, Math.PI * 2); ctx.fillStyle = '#d4dadd'; ctx.fill(); ctx.stroke(); }
+    else if (k === 'delay') { line(x + (name.endsWith('right') ? s * .87 : s * .13), y + s * .1, x + (name.endsWith('right') ? s * .87 : s * .13), y + s * .9, AMBER, 2); }
+    else if (k === 'touch') { ctx.setLineDash([3, 3]); ctx.strokeStyle = INK; ctx.beginPath(); ctx.arc(x + s * .35, y + s * .23, s * .15, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
+  }
+
+  // что сделает в этот такт каждый гость, если взять клетку extra (null — ничего не брать): подсветка «куда шагнёт» и стойка на краю
+  function plans(S, extra) {
+    const m = S.lv.map, W = S.lv.w, sec = j => j === extra || S.mine.includes(j) || m[j] === 'x';
+    return S.g.map((g, k) => {
+      if (S.done[k >> 1]) return { kind: 'seated' };
+      const tab = S.tab[k >> 1];
+      if (g.p === tab) return { kind: g.w < W ? 'wait' : 'leave', dest: g.p + g.d };
+      const nx = g.p + g.d;
+      if (g.s) return { kind: 'enter', dest: nx };
+      if (nx < 0 || nx >= m.length) return { kind: 'off', dest: nx };
+      if (sec(nx)) return { kind: 'stand', dest: nx };
+      return { kind: 'walk', dest: nx };
+    });
+  }
+  // кто и на каком такте потеряет такт на клетке cell, если дальше ничего не брать: гость идёт по правилам скелета, никого не блокирует
+  function delaysOn(S, cell) {
+    const m = S.lv.map, W = S.lv.w, out = [];
+    S.g.forEach((g, k) => {
+      if (S.done[k >> 1]) return;
+      const tab = S.tab[k >> 1]; let p = g.p, s = g.s, w = g.w, t = S.t;
+      for (let n = 0; n < 64; n++) {
+        t++;
+        if (p === tab) { if (w < W) { w++; continue; } return; }     // ждёт у столика, потом уходит мимо — клетку cell уже не встретит
+        const nx = p + g.d;
+        if (s) { s = 0; p = nx; w = 0; continue; }
+        if (nx < 0 || nx >= m.length) return;
+        if (nx === cell) { out.push({ k, t }); return; }            // встанет на краю клетки cell в такт t
+        if (S.mine.includes(nx) || m[nx] === 'x') { s = 1; continue; }
+        p = nx; w = 0;
+      }
+    });
+    return out;
+  }
+
+  // ---- HUD: такт, W, своих секунд, за столиками; под ним двойная линия ----
+  function drawHud(S) {
+    const g = geo, left = 'Такт ' + S.t + ' · W = ' + S.lv.w + ' · Своих секунд ' + S.mine.length;
+    const seated = S.done.filter(Boolean).length, right = 'За столиками ' + seated + ' из ' + S.done.length + (S.done.length === 1 ? ' пары' : ' пар');
+    if (g.hudTwo) { text(left, g.pad, 20, { size: 14, weight: 500 }); text(right, g.pad, 38, { size: 14, color: S.won ? TEAL : MUTED, weight: 500 }); }
+    else { text(left, g.pad, 20, { size: 14, weight: 500 }); text(right, g.W - g.pad, 20, { size: 14, color: S.won ? TEAL : MUTED, weight: 500, align: 'right' }); }
+    line(g.pad, g.ruleY, g.W - g.pad, g.ruleY, LINE, 2); line(g.pad, g.ruleY + 5, g.W - g.pad, g.ruleY + 5, LINE, 2);
+  }
+
+  // ---- веранда: плитки, подсветка «куда шагнёт», часы и столики ----
+  function drawTiles(S, pl) {
+    const g = geo, m = S.lv.map, c = g.c, dests = new Set();
+    pl.forEach(p => { if (p.kind === 'walk' || p.kind === 'enter') dests.add(p.dest); });
+    for (let i = 0; i < g.n; i++) {
+      const ch = m[i], X = g.ox + i * c, table = isTable(ch), q = table ? ch.charCodeAt(0) - 65 : -1;
+      rr(X, g.tileY, c, g.tileH, Math.min(9, c * 0.16)); ctx.fillStyle = TILE; ctx.fill(); ctx.strokeStyle = LINE; ctx.lineWidth = 1; ctx.stroke();
+      if (!table) { line(X + c * 0.14, g.tileY + g.tileH * 0.756, X + c * 0.86, g.tileY + g.tileH * 0.756, LINE, 1); line(X + c * 0.14, g.tileY + g.tileH * 0.835, X + c * 0.86, g.tileY + g.tileH * 0.835, LINE, 1); }
+      if (dests.has(i)) { rr(X + 1, g.tileY + 1, c - 2, g.tokenY - g.tileY - 3, Math.min(8, c * 0.14)); ctx.fillStyle = WASH; ctx.fill(); }
+      if (table) {
+        const L = String.fromCharCode(97 + q);
+        spr((S.done[q] ? 'table-seated-' : 'table-empty-') + L, X, g.tokenY, c);
+        const fs = Math.max(9, Math.round(c * 0.2)), lx = X + c / 2, ly = g.tokenY + c * 35 / 128;
+        rr(lx - fs * 0.75, ly - fs * 0.95, fs * 1.5, fs * 1.2, 3); ctx.fillStyle = '#fff'; ctx.fill();
+        text(String.fromCharCode(65 + q), lx, ly, { size: fs, weight: 600, align: 'center' });
+      } else if (S.mine.includes(i)) token('second-own', X, g.tokenY, c, true);
+      else if (ch === 'x') token('second-neighbor', X, g.tokenY, c, false);
+      else if (G.preview === i) { ctx.globalAlpha = .78; token('second-own', X, g.tokenY, c, true); ctx.globalAlpha = 1; }
+    }
+  }
+  function token(name, X, Y, c, own) {
+    spr(name, X + 1, Y + 1, c - 2);
+    rr(X + 2.5, Y + 2.5, c - 5, c - 5, Math.min(10, c * 0.14)); ctx.strokeStyle = own ? TEAL : MUTED; ctx.lineWidth = 1.5; if (!own) ctx.setLineDash([4, 3]); ctx.stroke(); ctx.setLineDash([]);
+  }
+
+  // ---- гости: идущие с подсветкой пути, стоящий на краю (янтарь), ждущий у столика (w/W), расходящийся ----
+  function drawGuests(S, pl) {
+    const g = geo, groups = {};
+    S.g.forEach((x, k) => { if (pl[k].kind !== 'seated') (groups[x.p] = groups[x.p] || []).push(k); });
+    Object.keys(groups).forEach(cell => {
+      const ks = groups[cell], cellX = g.ox + Number(cell) * g.c, cx = cellX + g.c / 2;
+      ks.forEach((k, j) => {
+        const gu = S.g[k], p = pl[k], d = gu.d > 0 ? 1 : -1, L = letter(k, true), dir = d > 0 ? 'right' : 'left';
+        const off = ks.length > 1 ? (j - (ks.length - 1) / 2) * g.gs * 0.36 : 0;
+        const X = cellX + (g.c - g.gs) / 2 + off, Y = g.guestY;
+        const gone = p.kind === 'leave' || p.kind === 'off';
+        ctx.globalAlpha = gone ? 0.5 : 1;
+        spr(p.kind === 'wait' ? 'guest-waiting' : 'guest-' + L.toLowerCase() + '-' + dir, X, Y, g.gs);
+        ctx.globalAlpha = 1;
+        if (p.kind === 'stand') spr('delay-' + dir, X, Y, g.gs);
+        if (gone) { ctx.setLineDash([4, 3]); ctx.strokeStyle = INK; ctx.lineWidth = 1.5; rr(X, Y, g.gs, g.gs, 6); ctx.stroke(); ctx.setLineDash([]); }
+        if (p.kind === 'walk' || p.kind === 'enter') arrow(cx + d * g.c * 0.12, cx + d * g.c * 0.63, g.arrowY, d, MUTED);
+        else if (p.kind === 'stand') arrow(cx + d * g.c * 0.12, cx + d * g.c * 0.45, g.arrowY, d, MUTED);
+        else if (gone) arrow(cx, cx + d * g.c * 1.1, g.arrowY, d, INK, [4, 3]);
+        // буква пары — чёткая, поверх жетона спрайта
+        const bx = X + g.gs * 56 / 128, by = Y + g.gs * 77 / 128, br = Math.max(6, g.gs * 0.12);
+        ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.stroke();
+        text(L, bx, by + br * 0.42, { size: Math.max(9, Math.round(br * 1.35)), weight: 600, align: 'center' });
+        if (p.kind === 'wait' || p.kind === 'leave') text(gu.w + '/' + S.lv.w, cx, g.stripY + 15, { size: 13, weight: 600, align: 'center' });
+      });
+    });
+  }
+
+  // ---- последнее касание: пунктирная рамка с рукой и «кто • на каком такте потеряет такт» на этой клетке ----
+  function drawMarks(S) {
+    const g = geo, last = G.preview != null ? G.preview : (S.t ? S.mine[S.t - 1] : null);
+    if (last == null || last >= g.n) return;
+    const X = g.ox + last * g.c, cx = X + g.c / 2, ts = Math.max(18, Math.round(g.c * 0.6));
+    ctx.setLineDash([5, 4]); ctx.strokeStyle = INK; ctx.lineWidth = g.c < 30 ? 1.5 : 2; rr(X - 1, g.tileY - 1, g.c + 2, g.tileH + 2, Math.min(10, g.c * 0.18)); ctx.stroke(); ctx.setLineDash([]);
+    spr('touch', X + g.c - ts + 4, g.tileY - ts * 0.12, ts);
+    const ds = delaysOn(S, last); if (!ds.length) return;
+    const s = ds.map(x => letter(x.k, true) + ' ' + x.t).join(' · ');
+    ctx.font = '600 11px ' + FONT; const w = ctx.measureText(s).width + 12, h = 16, x = Math.max(2, Math.min(g.W - w - 2, cx - w / 2)), y = g.stripY + 2;
+    rr(x, y, w, h, 8); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = TEAL; ctx.lineWidth = 1; ctx.stroke();
+    text(s, x + w / 2, y + 12, { size: 11, weight: 600, align: 'center' });
+  }
+
+  function drawNumbers() {
+    const g = geo;
+    for (let i = 0; i < g.n; i++) text(String(i), g.ox + i * g.c + g.c / 2, g.numY, { size: g.c < 28 ? 10 : 12, color: MUTED, align: 'center' });
+  }
+
+  function drawStatus(S) {
+    const g = geo; let s = '', color = MUTED, weight = 400;
+    if (S.lost) { const f = G.fail || { pairs: [], guests: [] }; s = (f.edge ? 'Гость ' + f.guests.join(', ') + ' ушёл с веранды' : 'Пара ' + f.pairs.join(', ') + ' разошлась') + ' на такте ' + S.t + ' · можно отменить'; color = INK; weight = 500; }
+    else if (S.won) { s = G.level === G.ALL.length ? 'Все за столиками · это последний уровень' : 'Все за столиками'; color = TEAL; weight = 500; }
+    else if (over(S)) { s = 'Свободных клеток нет · можно отменить'; color = INK; weight = 500; }
+    else if (G.preview != null) { const ds = delaysOn(S, G.preview); s = 'Клетка ' + G.preview + ': ' + (ds.length ? ds.map(x => 'гость ' + letter(x.k, true) + ' — такт ' + x.t).join(', ') : 'никого не задержит'); color = INK; }
+    else if (S.t === 0) s = 'Коснитесь свободной клетки';
+    if (s) text(s, g.W / 2, g.statusY, { size: 13, color, weight, align: 'center' });
+    canvas.setAttribute('aria-label', s || 'Своя секунда');
+  }
+
+  function draw() {
+    if (!geo) return;
+    const S = G.cur, g = geo, pl = plans(S, G.preview);
+    ctx.clearRect(0, 0, g.W, g.H); ctx.fillStyle = BG; ctx.fillRect(0, 0, g.W, g.H);
+    drawHud(S); drawTiles(S, pl); drawGuests(S, pl); drawMarks(S); drawNumbers(); drawStatus(S);
+  }
+
+  function syncButtons() {
+    const h = G.history.length > 0;
+    el.undo.disabled = !h; el.restart.disabled = !h;
+    el.next.classList.toggle('hidden', !(G.cur.won && G.level < G.ALL.length));
+    el.lv.textContent = 'Уровень ' + G.level + ' из ' + G.ALL.length; el.lvname.textContent = cap(G.cur.lv.id);
+  }
+
+  // ---- управление: касание или клик по клетке; пока палец держит (или мышь наведена) — видно, что сделает этот ход ----
+  function cellAt(e) {
+    if (!geo || !legal(G.cur).length) return null;
+    const r = canvas.getBoundingClientRect(), x = e.clientX - r.left - canvas.clientLeft, y = e.clientY - r.top - canvas.clientTop;
+    if (x < geo.ox || y < geo.stripY || y > geo.numY) return null;
+    const i = Math.floor((x - geo.ox) / geo.c);
+    return i >= 0 && i < geo.n && legal(G.cur).includes(i) ? i : null;
+  }
+  function setPreview(i) { if (G.preview === i) return; G.preview = i; draw(); }
+  canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button !== 0) return; ptr = e.pointerId; try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* без захвата */ } setPreview(cellAt(e)); e.preventDefault(); });
+  canvas.addEventListener('pointermove', e => { if (ptr !== null) { if (e.pointerId !== ptr) return; } else if (e.pointerType !== 'mouse' || e.buttons) return; setPreview(cellAt(e)); });
+  canvas.addEventListener('pointerup', e => { if (ptr !== e.pointerId) return; ptr = null; const r = canvas.getBoundingClientRect(), inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; const i = cellAt(e); setPreview(null); if (i != null) H.step(i); else if (inside && !G.cur.won && !G.cur.lost) G.miss(); e.preventDefault(); });
+  canvas.addEventListener('pointercancel', e => { if (ptr === e.pointerId) ptr = null; setPreview(null); });
+  canvas.addEventListener('pointerleave', () => { if (ptr === null) setPreview(null); });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  el.undo.onclick = () => H.undo();
+  el.restart.onclick = () => H.restart();
+  el.next.onclick = () => H.load(G.level + 1);
+  el.close.onclick = closeJournal;
+  el.copy.onclick = openJournal;
+  function openJournal() {
+    const t = H.journal(), r = G.log[G.level - 1];
+    el.jt.value = t; G.modal = true; G.pause(r); el.ov.classList.remove('hidden');
+    let note;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        el.jn.textContent = '';
+        navigator.clipboard.writeText(t).then(() => { el.jn.textContent = 'Журнал скопирован в буфер обмена.'; }, () => { el.jn.textContent = 'Не удалось скопировать автоматически — выделите текст и скопируйте вручную.'; });
+        return;
+      }
+      el.jt.focus(); el.jt.select(); el.jt.setSelectionRange(0, t.length);
+      note = document.execCommand('copy') ? 'Журнал скопирован в буфер обмена.' : 'Выделите текст и скопируйте вручную.';
+    } catch (e) { note = 'Выделите текст и скопируйте вручную.'; }
+    el.jn.textContent = note;
+  }
+  function closeJournal() { G.modal = false; el.ov.classList.add('hidden'); G.resume(G.log[G.level - 1]); }
+  document.addEventListener('visibilitychange', () => { const r = G.log[G.level - 1]; if (document.hidden) G.pause(r); else G.resume(r); });
+  window.addEventListener('resize', () => { layout(); draw(); });
+
+  layout(); syncButtons(); draw();
+}
+})();
+</script>
+</body>
+</html>

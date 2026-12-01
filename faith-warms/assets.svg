@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Вера греет — sprite atlas. Sheet 512 x 384 px; grid cells 128 x 128 px.
+Origin: top left. Transparent background. Coordinates include the whole cell.
+hero              x=  0 y=  0 w=128 h=128 | Вы · вера всегда при вас
+person            x=128 y=  0 w=128 h=128 | Человек без веры
+believer          x=256 y=  0 w=128 h=128 | Верующий · остаётся на месте
+hearth-off        x=384 y=  0 w=128 h=128 | Очаг погас
+hearth-on         x=  0 y=128 w=128 h=128 | Очаг горит
+glacier           x=128 y=128 w=128 h=128 | Ледник · снег сохранён
+glacier-melted    x=256 y=128 w=128 h=128 | Ледник · снег растаял
+bench             x=384 y=128 w=128 h=128 | Скамья · клетка (10, 4) уровня 3
+path              x=  0 y=256 w=128 h=128 | Тропа · проходимая клетка
+wall              x=128 y=256 w=128 h=128 | Стена · тепло проходит
+heat-area         x=256 y=256 w=128 h=128 | Квадрат размаха веры · растянуть до (2R+1) клеток
+unsafe-step       x=384 y=256 w=128 h=128 | Шаг растопит снег · накладка на тропу
+Palette: heat color #b87532 encodes only faith/heat and its direct effects.
+No warm UI, victory, danger, clothing or decoration colors. Danger uses ink hatching.
+Hero = believer plus a dark pointer under the feet; faith is not a carried object.
+Hearth-on is heated by a believer; the hearth itself does not spread faith or heat.
+heat-area: stretch as an overlay over the exact Chebyshev square, clip to board.
+unsafe-step: overlay, not a new object or impassable tile. Melted ice stays impassable.
+Bench is decoration of the planned final path cell (10,4), not a new action.
+Sources: mechanics/faith-warms/{spec.md,sketch.md,skeleton.js,plans.md}.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="384" viewBox="0 0 512 384" role="img" aria-labelledby="atlas-title atlas-desc" style="--heat:#b87532">
+<title id="atlas-title">Вера греет — лист ассетов</title><desc id="atlas-desc">Двенадцать спрайтов в сетке четыре на три, каждая ячейка 128 на 128 пикселей. Координаты перечислены в комментарии.</desc>
+<defs><symbol id="s-hero" viewBox="0 0 128 128"><title>Вы · вера всегда при вас</title><ellipse cx="64" cy="34" rx="13" ry="16" fill="#fbfdfd" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M51 29q1-18 14-17 12 1 13 19" fill="#334b55"/><path d="M47 52q17-8 34 0l13 53H34z" fill="#dce5e7" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M64 55v49M47 107v10m34-10v10" fill="none" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="m48 53 15 13 17-13" fill="none" stroke="#6d8289" stroke-width="4"/><path d="m52 120 12-8 12 8" fill="none" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><g data-rule="heat"><circle cx="64" cy="78" r="8" fill="var(--heat)"/><path d="M53 78h-4m30 0h-4" stroke="var(--heat)" stroke-width="3"/></g></symbol>
+<symbol id="s-person" viewBox="0 0 128 128"><title>Человек без веры</title><ellipse cx="64" cy="34" rx="13" ry="16" fill="#fbfdfd" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M51 29q1-18 14-17 12 1 13 19" fill="#334b55"/><path d="M47 52q17-8 34 0l13 53H34z" fill="#dce5e7" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M64 55v49M47 107v10m34-10v10" fill="none" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="m48 53 15 13 17-13" fill="none" stroke="#6d8289" stroke-width="4"/><circle cx="64" cy="78" r="8" fill="#fbfdfd" stroke="#334b55" stroke-width="3"/></symbol>
+<symbol id="s-believer" viewBox="0 0 128 128"><title>Верующий · остаётся на месте</title><ellipse cx="64" cy="34" rx="13" ry="16" fill="#fbfdfd" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M51 29q1-18 14-17 12 1 13 19" fill="#334b55"/><path d="M47 52q17-8 34 0l13 53H34z" fill="#dce5e7" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M64 55v49M47 107v10m34-10v10" fill="none" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="m48 53 15 13 17-13" fill="none" stroke="#6d8289" stroke-width="4"/><g data-rule="heat"><circle cx="64" cy="78" r="8" fill="var(--heat)"/><path d="M53 78h-4m30 0h-4" stroke="var(--heat)" stroke-width="3"/></g></symbol>
+<symbol id="s-hearth-off" viewBox="0 0 128 128"><title>Очаг погас</title><path d="M23 109V52l41-29 41 29v57z" fill="#dce5e7" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M38 107V78a26 26 0 0 1 52 0v29" fill="#fbfdfd" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 110h90M34 47h60" fill="none" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="m48 96 32 3m-30-9 28 11" fill="none" stroke="#6d8289" stroke-width="5"/></symbol>
+<symbol id="s-hearth-on" viewBox="0 0 128 128"><title>Очаг горит</title><path d="M23 109V52l41-29 41 29v57z" fill="#dce5e7" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M38 107V78a26 26 0 0 1 52 0v29" fill="#fbfdfd" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 110h90M34 47h60" fill="none" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><g data-rule="heat"><path d="M64 54c4 18 21 19 20 35-1 12-10 17-20 17S44 99 45 88c1-10 11-16 19-34Z" fill="var(--heat)"/><path d="M62 83q14 13 2 19-12-3-2-19" fill="#fbfdfd"/></g></symbol>
+<symbol id="s-glacier" viewBox="0 0 128 128"><title>Ледник · снег сохранён</title><path d="m12 96 15-45 25-19 17 9 20-9 28 62-22 14H36z" fill="#c5dde4" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="m27 51 25-19 17 9 20-9 11 26-23-6-13 10-19-10-13 10z" fill="#fbfdfd"/><path d="m52 32-7 32 15 13m29-45-6 36 13 15" fill="none" stroke="#6d8289" stroke-width="3"/><path d="M20 102q38 18 90-2" fill="none" stroke="#fbfdfd" stroke-width="6"/></symbol>
+<symbol id="s-glacier-melted" viewBox="0 0 128 128"><title>Ледник · снег растаял</title><path d="M12 94q-1-16 25-19l14-9 20 7q44-5 44 16 7 23-45 22-54 5-58-17Z" fill="#c5dde4" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="m38 77 10-30 19-7 15 34-18 10z" fill="#fbfdfd" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="m63 44-8 25 17 3m-46 24h20m35 1h16" fill="none" stroke="#6d8289" stroke-width="3"/></symbol>
+<symbol id="s-bench" viewBox="0 0 128 128"><title>Скамья · клетка (10, 4) уровня 3</title><path d="M24 36h80v17H24zm-5 35h90v14H19z" fill="#dce5e7" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M29 54v18m70-18v18M29 86v23m70-23v23M24 44h80" fill="none" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="s-path" viewBox="0 0 128 128"><title>Тропа · проходимая клетка</title><rect x="1" y="1" width="126" height="126" fill="#fbfdfd" stroke="#bdcdd1" stroke-width="2"/><path d="M15 100h10m55-68h16m-53 36h8" stroke="#bdcdd1" stroke-width="3" stroke-linecap="round"/></symbol>
+<symbol id="s-wall" viewBox="0 0 128 128"><title>Стена · тепло проходит</title><rect x="1" y="1" width="126" height="126" fill="#dce5e7" stroke="#bdcdd1" stroke-width="2"/><path d="M1 43h126M1 85h126M43 1v42m42 0v42M43 85v42" fill="none" stroke="#bdcdd1" stroke-width="3"/></symbol>
+<symbol id="s-heat-area" viewBox="0 0 128 128"><title>Квадрат размаха веры · растянуть до (2R+1) клеток</title><g data-rule="heat"><rect x="1" y="1" width="126" height="126" fill="var(--heat)" fill-opacity=".13" stroke="var(--heat)" stroke-width="2" stroke-dasharray="7 5"/></g></symbol>
+<symbol id="s-unsafe-step" viewBox="0 0 128 128"><title>Шаг растопит снег · накладка на тропу</title><rect x="5" y="5" width="118" height="118" rx="5" fill="none" stroke="#334b55" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="m7 32 25-25M7 66 66 7M7 100 100 7m-66 116 89-89m-55 89 55-55m-21 55 21-21" fill="none" stroke="#334b55" stroke-width="3" opacity=".45"/><path d="M64 31v43" stroke="#334b55" stroke-width="9" stroke-linecap="round"/><circle cx="64" cy="92" r="5" fill="#334b55"/></symbol></defs>
+<use href="#s-hero" x="0" y="0" width="128" height="128"/>
+<use href="#s-person" x="128" y="0" width="128" height="128"/>
+<use href="#s-believer" x="256" y="0" width="128" height="128"/>
+<use href="#s-hearth-off" x="384" y="0" width="128" height="128"/>
+<use href="#s-hearth-on" x="0" y="128" width="128" height="128"/>
+<use href="#s-glacier" x="128" y="128" width="128" height="128"/>
+<use href="#s-glacier-melted" x="256" y="128" width="128" height="128"/>
+<use href="#s-bench" x="384" y="128" width="128" height="128"/>
+<use href="#s-path" x="0" y="256" width="128" height="128"/>
+<use href="#s-wall" x="128" y="256" width="128" height="128"/>
+<use href="#s-heat-area" x="256" y="256" width="128" height="128"/>
+<use href="#s-unsafe-step" x="384" y="256" width="128" height="128"/>
+</svg>

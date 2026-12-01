@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="640" viewBox="0 0 768 640" role="img" aria-labelledby="atlas-title atlas-desc">
+<!--
+РАТУША НА ЦЕПИ / stage 7.1 / sprite atlas v1
+768 × 640 px; 6 columns × 5 rows; EVERY CELL is 128 × 128 px.
+Coordinates are top-left pixels (x,y,w,h); origin (0,0); no padding outside cells.
+All sprites are drawn in the visible sheet below, ready for canvas drawImage crops.
+Transparent background. No labels or grid strokes baked into crops.
+Each id is also a reusable SVG symbol with viewBox="0 0 128 128".
+ground             = (0, 0, 128, 128)  Земля
+bed-dry            = (128, 0, 128, 128)  Сухая клумба
+bed-bloom          = (256, 0, 128, 128)  Цветущая клумба
+bed-flooded        = (384, 0, 128, 128)  Залитая клумба: повторный полив
+lamp-off           = (512, 0, 128, 128)  Тёмная лампа
+lamp-on            = (640, 0, 128, 128)  Горящая лампа
+peg                = (0, 128, 128, 128)  Колышек, верхний правый угол клетки
+town-hall          = (128, 128, 128, 128)  Ратуша
+chain-h            = (256, 128, 128, 128)  Цепь горизонтальная, стыки x=0/128
+chain-v            = (384, 128, 128, 128)  Цепь вертикальная, стыки y=0/128
+fence-h            = (512, 128, 128, 128)  Забор горизонтальный
+fence-v            = (640, 128, 128, 128)  Забор вертикальный
+pond               = (0, 256, 128, 128)  Пруд: непроходимая вода, без голубого сигнала полива
+gate               = (128, 256, 128, 128)  Открытые ворота: проходимая земля
+order-water        = (256, 256, 128, 128)  Приказ «Полив»
+order-light        = (384, 256, 128, 128)  Приказ «Свет»
+reach-fill         = (512, 256, 128, 128)  Подложка всей досягаемой клетки
+reach-edge         = (640, 256, 128, 128)  Граница области: верхняя грань, поворачивать вокруг 64,64
+peg-preview        = (0, 384, 128, 128)  Предпросмотр: колышек с пунктирной рамкой
+mark-water         = (128, 384, 128, 128)  Изменится: сухая клумба получит полив
+mark-flood         = (256, 384, 128, 128)  Опасность: второй полив, проигрыш
+mark-extinguish    = (384, 384, 128, 128)  Изменится: полив погасит лампу
+mark-ignite        = (512, 384, 128, 128)  Изменится: тёмная лампа загорится
+undo               = (640, 384, 128, 128)  Отмена хода
+tape-water         = (0, 512, 128, 128)  Лента: тик полива
+tape-light         = (128, 512, 128, 128)  Лента: тик света
+tape-current       = (256, 512, 128, 128)  Лента: рамка текущего тика
+tape-done          = (384, 512, 128, 128)  Лента: исполненный тик, поверх приглушённого приказа
+complete           = (512, 512, 128, 128)  Цель выполнена: без отдельного сигнального цвета
+chain-elbow        = (640, 512, 128, 128)  Цепь: поворот с запада на юг
+COLOR CONTRACT (same in reference.html):
+Blue #367e96/#e2f0f4 = watering and its effect ONLY (not pond or reach).
+Amber #b47b20/#f8edcf = light order / lit lamp ONLY.
+Red #b14349/#f7e6e7 = second watering of a blooming bed ONLY.
+Neutral sage/slate = materials, vegetation, reach, UI; success uses a check shape.
+Layer order: ground → reach-fill → objects → reach-edge → chain/hall/peg → effect marks.
+reach-edge is the north edge; rotate 90/180/270 degrees for east/south/west.
+peg occupies the top right of a tile; town-hall can be placed as a 44px badge at
+(tileX+4,tileY+0), joined by chain-h at (tileX+40,tileY-7), width=48,height=48.
+Keep beds and lamps visible beneath the peg. Markers occupy the upper right.
+gate is open ground: draw only in the passage in a fence, never a closed obstacle.
+-->
+<title id="atlas-title">Ратуша на цепи — лист ассетов</title><desc id="atlas-desc">30 спрайтов, клетки 128 на 128. Координаты и правила цветов — в комментарии в начале файла.</desc>
+<defs><symbol id="ground" viewBox="0 0 128 128"><title>Земля</title><g stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="124" height="124" rx="7" fill="#f0f2ed"/><path d="M21 98h8m63-76h7m-6 77h4" stroke="#c6cec6" stroke-width="3" stroke-linecap="round"/></g></symbol>
+<symbol id="bed-dry" viewBox="0 0 128 128"><title>Сухая клумба</title><g stroke-linecap="round" stroke-linejoin="round"><rect x="18" y="36" width="92" height="73" rx="13" fill="#a6ada4" stroke="#304343" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M26 99h76" fill="none" stroke="#304343" stroke-width="3"/><path d="M31 80h65M32 91h17m30 0h17" stroke="#304343" stroke-width="3" opacity=".5"/><path d="M45 72V58q-2-13-13-10m13 18q5-12 14-9m24 17V58q2-13 13-10m-13 18q-5-12-14-9" fill="none" stroke="#304343" stroke-width="4" stroke-linecap="round"/></g></symbol>
+<symbol id="bed-bloom" viewBox="0 0 128 128"><title>Цветущая клумба</title><g stroke-linecap="round" stroke-linejoin="round"><rect x="18" y="36" width="92" height="73" rx="13" fill="#a6ada4" stroke="#304343" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M26 99h76" fill="none" stroke="#304343" stroke-width="3"/><path d="M44 71v-18m0 12q-15-13-17-4q0 9 17 10m0-6q15-14 17-5q0 9-17 11" fill="#657f70" stroke="#657f70" stroke-width="3"/><g fill="#f8faf6" stroke="#304343" stroke-width="2"><circle cx="37" cy="49" r="7"/><circle cx="51" cy="49" r="7"/><circle cx="44" cy="41" r="7"/><circle cx="44" cy="53" r="5" fill="#657f70"/></g><path d="M83 82v-18m0 12q-15-13-17-4q0 9 17 10m0-6q15-14 17-5q0 9-17 11" fill="#657f70" stroke="#657f70" stroke-width="3"/><g fill="#f8faf6" stroke="#304343" stroke-width="2"><circle cx="76" cy="60" r="7"/><circle cx="90" cy="60" r="7"/><circle cx="83" cy="52" r="7"/><circle cx="83" cy="64" r="5" fill="#657f70"/></g></g></symbol>
+<symbol id="bed-flooded" viewBox="0 0 128 128"><title>Залитая клумба: повторный полив</title><g stroke-linecap="round" stroke-linejoin="round"><rect x="18" y="36" width="92" height="73" rx="13" fill="#e2f0f4" stroke="#b14349" stroke-width="5"/><path d="M25 73q10-8 20 0t20 0t20 0t18 0M25 87q10-8 20 0t20 0t20 0t18 0" fill="none" stroke="#367e96" stroke-width="3"/><path d="m41 64 10-13-12-13m45 27L73 52l12-12" fill="none" stroke="#657f70" stroke-width="4"/><circle cx="96" cy="28" r="21" fill="#f7e6e7" stroke="#b14349" stroke-width="4"/><path d="m88 20 16 16m0-16-16 16" stroke="#b14349" stroke-width="4"/></g></symbol>
+<symbol id="lamp-off" viewBox="0 0 128 128"><title>Тёмная лампа</title><g stroke-linecap="round" stroke-linejoin="round"><path d="M64 65v42m-17 0h34" fill="none" stroke="#304343" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M47 31h34l-4 34H51Z" fill="#d9e1dd" stroke="#304343" stroke-width="4"/><path d="m44 31 20-14 20 14M48 68h32" fill="none" stroke="#304343" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M58 45h12m-6 0v13" stroke="#304343" stroke-width="3" opacity=".5"/></g></symbol>
+<symbol id="lamp-on" viewBox="0 0 128 128"><title>Горящая лампа</title><g stroke-linecap="round" stroke-linejoin="round"><circle cx="64" cy="43" r="35" fill="#f8edcf"/><path d="M64 65v42m-17 0h34" fill="none" stroke="#304343" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M47 31h34l-4 34H51Z" fill="#f8edcf" stroke="#b47b20" stroke-width="4"/><path d="m44 31 20-14 20 14M48 68h32" fill="none" stroke="#304343" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M60 42h8v14h-8Z" fill="#b47b20"/><path d="M21 43h8m70 0h8M30 15l6 6m56 0 6-6" stroke="#b47b20" stroke-width="4" stroke-linecap="round"/></g></symbol>
+<symbol id="peg" viewBox="0 0 128 128"><title>Колышек, верхний правый угол клетки</title><g stroke-linecap="round" stroke-linejoin="round"><path d="m91 18 12 0-3 35-5 7Z" fill="#8a9992" stroke="#304343" stroke-width="3"/><ellipse cx="97" cy="18" rx="14" ry="6" fill="#e5eae4" stroke="#304343" stroke-width="3"/><path d="M82 30h13" stroke="#304343" stroke-width="4"/></g></symbol>
+<symbol id="town-hall" viewBox="0 0 128 128"><title>Ратуша</title><g stroke-linecap="round" stroke-linejoin="round"><path d="M24 51h80v59H24Z" fill="#dce2da" stroke="#304343" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="m16 51 48-29 48 29Z" fill="#8a9c90" stroke="#304343" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M53 21V10h22v16" fill="#dce2da" stroke="#304343" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M53 110V79h22v31M38 67v16m52-16v16" fill="none" stroke="#304343" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="64" cy="44" r="9" fill="#f5f7f2" stroke="#304343" stroke-width="3"/><path d="M64 38v6h5" fill="none" stroke="#304343" stroke-width="2"/></g></symbol>
+<symbol id="chain-h" viewBox="0 0 128 128"><title>Цепь горизонтальная, стыки x=0/128</title><g stroke-linecap="round" stroke-linejoin="round"><g fill="none" stroke="#304343" stroke-width="5"><rect x="-16" y="54" width="42" height="20" rx="10"/><rect x="17" y="54" width="42" height="20" rx="10"/><rect x="50" y="54" width="42" height="20" rx="10"/><rect x="83" y="54" width="42" height="20" rx="10"/><rect x="116" y="54" width="42" height="20" rx="10"/></g></g></symbol>
+<symbol id="chain-v" viewBox="0 0 128 128"><title>Цепь вертикальная, стыки y=0/128</title><g stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(90 64 64)"><g fill="none" stroke="#304343" stroke-width="5"><rect x="-16" y="54" width="42" height="20" rx="10"/><rect x="17" y="54" width="42" height="20" rx="10"/><rect x="50" y="54" width="42" height="20" rx="10"/><rect x="83" y="54" width="42" height="20" rx="10"/><rect x="116" y="54" width="42" height="20" rx="10"/></g></g></g></symbol>
+<symbol id="fence-h" viewBox="0 0 128 128"><title>Забор горизонтальный</title><g stroke-linecap="round" stroke-linejoin="round"><path d="M0 54h128v12H0m0 19h128v9H0" fill="#abb6ae" stroke="#304343" stroke-width="3"/><path d="m17 102 0-63 9-9 9 9v63m58 0V39l9-9 9 9v63" fill="#d6ddd5" stroke="#304343" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g></symbol>
+<symbol id="fence-v" viewBox="0 0 128 128"><title>Забор вертикальный</title><g stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(90 64 64)"><path d="M0 54h128v12H0m0 19h128v9H0" fill="#abb6ae" stroke="#304343" stroke-width="3"/><path d="m17 102 0-63 9-9 9 9v63m58 0V39l9-9 9 9v63" fill="#d6ddd5" stroke="#304343" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></g></g></symbol>
+<symbol id="pond" viewBox="0 0 128 128"><title>Пруд: непроходимая вода, без голубого сигнала полива</title><g stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="120" height="120" rx="20" fill="#bdcecc" stroke="#829b98" stroke-width="3"/><path d="M18 47q12-8 24 0t24 0t24 0t20 0M19 72q12-8 24 0t24 0t24 0t20 0M30 97h26m22 0h12" fill="none" stroke="#6b8985" stroke-width="3" stroke-linecap="round"/><path d="M22 25h12m58 82h15" stroke="#e4eae3" stroke-width="4"/></g></symbol>
+<symbol id="gate" viewBox="0 0 128 128"><title>Открытые ворота: проходимая земля</title><g stroke-linecap="round" stroke-linejoin="round"><path d="M22 48v57m84-57v57" stroke="#304343" stroke-width="6" stroke-linecap="round"/><path d="m22 48 28 17v35l-28-17m84-35L78 65v35l28-17" fill="#d6ddd5" stroke="#304343" stroke-width="4"/><path d="M56 60h16m-16 15h16m-16 15h16" stroke="#aab5af" stroke-width="3" stroke-linecap="round"/></g></symbol>
+<symbol id="order-water" viewBox="0 0 128 128"><title>Приказ «Полив»</title><g stroke-linecap="round" stroke-linejoin="round"><path d="M64 18C58 31 37 52 37 71a27 27 0 0 0 54 0C91 52 70 31 64 18Z" fill="#367e96"/><path d="M48 72q0 17 17 17" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/></g></symbol>
+<symbol id="order-light" viewBox="0 0 128 128"><title>Приказ «Свет»</title><g stroke-linecap="round" stroke-linejoin="round"><g stroke="#b47b20" stroke-width="5" stroke-linecap="round"><path d="M64 12v12m0 80v12M12 64h12m80 0h12M27 27l9 9m56 56 9 9M27 101l9-9m56-56 9-9"/></g><circle cx="64" cy="64" r="25" fill="#f8edcf" stroke="#b47b20" stroke-width="5"/></g></symbol>
+<symbol id="reach-fill" viewBox="0 0 128 128"><title>Подложка всей досягаемой клетки</title><g stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="1" width="126" height="126" rx="5" fill="#dde5df"/><path d="M20 20h4m80 0h4M20 108h4m80 0h4" stroke="#899d90" stroke-width="4" stroke-linecap="round"/></g></symbol>
+<symbol id="reach-edge" viewBox="0 0 128 128"><title>Граница области: верхняя грань, поворачивать вокруг 64,64</title><g stroke-linecap="round" stroke-linejoin="round"><path d="M0 4h128" fill="none" stroke="#304343" stroke-width="5" stroke-dasharray="8 5"/></g></symbol>
+<symbol id="peg-preview" viewBox="0 0 128 128"><title>Предпросмотр: колышек с пунктирной рамкой</title><g stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="120" height="120" rx="10" fill="none" stroke="#304343" stroke-width="4" stroke-dasharray="10 8"/><path d="m91 18 12 0-3 35-5 7Z" fill="#8a9992" stroke="#304343" stroke-width="3"/><ellipse cx="97" cy="18" rx="14" ry="6" fill="#e5eae4" stroke="#304343" stroke-width="3"/><path d="M82 30h13" stroke="#304343" stroke-width="4"/></g></symbol>
+<symbol id="mark-water" viewBox="0 0 128 128"><title>Изменится: сухая клумба получит полив</title><g stroke-linecap="round" stroke-linejoin="round"><circle cx="96" cy="30" r="28" fill="#e2f0f4"/><g transform="translate(72 5) scale(.4)"><path d="M64 18C58 31 37 52 37 71a27 27 0 0 0 54 0C91 52 70 31 64 18Z" fill="#367e96"/><path d="M48 72q0 17 17 17" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/></g></g></symbol>
+<symbol id="mark-flood" viewBox="0 0 128 128"><title>Опасность: второй полив, проигрыш</title><g stroke-linecap="round" stroke-linejoin="round"><path d="m92 3 34 59H58Z" fill="#f7e6e7" stroke="#b14349" stroke-width="4"/><path d="M92 19v20m0 7v4" stroke="#b14349" stroke-width="5" stroke-linecap="round"/></g></symbol>
+<symbol id="mark-extinguish" viewBox="0 0 128 128"><title>Изменится: полив погасит лампу</title><g stroke-linecap="round" stroke-linejoin="round"><circle cx="97" cy="29" r="27" fill="#e2f0f4"/><g transform="translate(72 3) scale(.39)"><path d="M64 18C58 31 37 52 37 71a27 27 0 0 0 54 0C91 52 70 31 64 18Z" fill="#367e96"/><path d="M48 72q0 17 17 17" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/></g><path d="m78 48 38-38" stroke="#e2f0f4" stroke-width="9"/><path d="m78 48 38-38" stroke="#367e96" stroke-width="4"/></g></symbol>
+<symbol id="mark-ignite" viewBox="0 0 128 128"><title>Изменится: тёмная лампа загорится</title><g stroke-linecap="round" stroke-linejoin="round"><circle cx="97" cy="29" r="29" fill="#f8edcf"/><g transform="translate(74 6) scale(.36)"><g stroke="#b47b20" stroke-width="5" stroke-linecap="round"><path d="M64 12v12m0 80v12M12 64h12m80 0h12M27 27l9 9m56 56 9 9M27 101l9-9m56-56 9-9"/></g><circle cx="64" cy="64" r="25" fill="#f8edcf" stroke="#b47b20" stroke-width="5"/></g></g></symbol>
+<symbol id="undo" viewBox="0 0 128 128"><title>Отмена хода</title><g stroke-linecap="round" stroke-linejoin="round"><path d="m44 28-24 24 24 24M23 52h48a30 30 0 0 1 0 60H49" fill="none" stroke="#304343" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g></symbol>
+<symbol id="tape-water" viewBox="0 0 128 128"><title>Лента: тик полива</title><g stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="8" width="118" height="112" rx="18" fill="#e2f0f4" stroke="#367e96" stroke-width="3"/><g transform="translate(22 0) scale(.65)"><path d="M64 18C58 31 37 52 37 71a27 27 0 0 0 54 0C91 52 70 31 64 18Z" fill="#367e96"/><path d="M48 72q0 17 17 17" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/></g><text x="64" y="107" text-anchor="middle" font-family="Arial,sans-serif" font-size="23" fill="#304343">П</text></g></symbol>
+<symbol id="tape-light" viewBox="0 0 128 128"><title>Лента: тик света</title><g stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="8" width="118" height="112" rx="18" fill="#f8edcf" stroke="#b47b20" stroke-width="3"/><g transform="translate(22 0) scale(.65)"><g stroke="#b47b20" stroke-width="5" stroke-linecap="round"><path d="M64 12v12m0 80v12M12 64h12m80 0h12M27 27l9 9m56 56 9 9M27 101l9-9m56-56 9-9"/></g><circle cx="64" cy="64" r="25" fill="#f8edcf" stroke="#b47b20" stroke-width="5"/></g><text x="64" y="107" text-anchor="middle" font-family="Arial,sans-serif" font-size="23" fill="#304343">С</text></g></symbol>
+<symbol id="tape-current" viewBox="0 0 128 128"><title>Лента: рамка текущего тика</title><g stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="120" height="118" rx="18" fill="none" stroke="#304343" stroke-width="7"/><path d="m54 1 10 12 10-12" fill="#304343"/></g></symbol>
+<symbol id="tape-done" viewBox="0 0 128 128"><title>Лента: исполненный тик, поверх приглушённого приказа</title><g stroke-linecap="round" stroke-linejoin="round"><path d="m83 96 10 11 19-24" fill="none" stroke="#304343" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g></symbol>
+<symbol id="complete" viewBox="0 0 128 128"><title>Цель выполнена: без отдельного сигнального цвета</title><g stroke-linecap="round" stroke-linejoin="round"><circle cx="64" cy="64" r="44" fill="#e6ece5" stroke="#304343" stroke-width="4"/><path d="m41 65 16 17 32-36" fill="none" stroke="#304343" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g></symbol>
+<symbol id="chain-elbow" viewBox="0 0 128 128"><title>Цепь: поворот с запада на юг</title><g stroke-linecap="round" stroke-linejoin="round"><g fill="none" stroke="#304343" stroke-width="5"><rect x="-16" y="54" width="42" height="20" rx="10"/><rect x="17" y="54" width="42" height="20" rx="10"/><rect x="50" y="54" width="24" height="37" rx="10"/><rect x="54" y="83" width="20" height="42" rx="10"/><rect x="54" y="116" width="20" height="42" rx="10"/></g></g></symbol></defs>
+<use href="#ground" x="0" y="0" width="128" height="128"/>
+<use href="#bed-dry" x="128" y="0" width="128" height="128"/>
+<use href="#bed-bloom" x="256" y="0" width="128" height="128"/>
+<use href="#bed-flooded" x="384" y="0" width="128" height="128"/>
+<use href="#lamp-off" x="512" y="0" width="128" height="128"/>
+<use href="#lamp-on" x="640" y="0" width="128" height="128"/>
+<use href="#peg" x="0" y="128" width="128" height="128"/>
+<use href="#town-hall" x="128" y="128" width="128" height="128"/>
+<use href="#chain-h" x="256" y="128" width="128" height="128"/>
+<use href="#chain-v" x="384" y="128" width="128" height="128"/>
+<use href="#fence-h" x="512" y="128" width="128" height="128"/>
+<use href="#fence-v" x="640" y="128" width="128" height="128"/>
+<use href="#pond" x="0" y="256" width="128" height="128"/>
+<use href="#gate" x="128" y="256" width="128" height="128"/>
+<use href="#order-water" x="256" y="256" width="128" height="128"/>
+<use href="#order-light" x="384" y="256" width="128" height="128"/>
+<use href="#reach-fill" x="512" y="256" width="128" height="128"/>
+<use href="#reach-edge" x="640" y="256" width="128" height="128"/>
+<use href="#peg-preview" x="0" y="384" width="128" height="128"/>
+<use href="#mark-water" x="128" y="384" width="128" height="128"/>
+<use href="#mark-flood" x="256" y="384" width="128" height="128"/>
+<use href="#mark-extinguish" x="384" y="384" width="128" height="128"/>
+<use href="#mark-ignite" x="512" y="384" width="128" height="128"/>
+<use href="#undo" x="640" y="384" width="128" height="128"/>
+<use href="#tape-water" x="0" y="512" width="128" height="128"/>
+<use href="#tape-light" x="128" y="512" width="128" height="128"/>
+<use href="#tape-current" x="256" y="512" width="128" height="128"/>
+<use href="#tape-done" x="384" y="512" width="128" height="128"/>
+<use href="#complete" x="512" y="512" width="128" height="128"/>
+<use href="#chain-elbow" x="640" y="512" width="128" height="128"/>
+</svg>

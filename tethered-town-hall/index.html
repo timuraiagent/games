@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#f3f5ef">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23f0f2ed'/%3E%3Crect x='18' y='18' width='28' height='28' rx='4' fill='none' stroke='%23304343' stroke-width='3' stroke-dasharray='6 4'/%3E%3Cpath d='m44 10 8 0-2 22-3 5z' fill='%238a9992' stroke='%23304343' stroke-width='2'/%3E%3Cellipse cx='48' cy='10' rx='9' ry='4' fill='%23e5eae4' stroke='%23304343' stroke-width='2'/%3E%3C/svg%3E">
+<title>Ратуша на цепи — понятно ли игроку до хода, какой круг получит следующий приказ и что тот ударит по всему кругу разом — по земле, а не по прямой, — так, чтобы уровни 1–3 были пройдены без подсказки?</title>
+<style>
+:root{--ink:#304343;--muted:#566963;--line:#ced7ce;--paper:#f3f5ef;--white:#fcfdf9;--water:#367e96;--light:#b47b20;--danger:#b14349}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none;-webkit-text-size-adjust:100%}
+.app{max-width:600px;margin:0 auto;padding:12px 12px calc(12px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
+header{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:0 2px;min-height:34px}
+header h1{margin:0;flex:0 0 auto;font:400 22px/1.2 Georgia,"Times New Roman",serif;letter-spacing:-.5px}
+header .lv{display:flex;flex-direction:column;align-items:flex-end;gap:1px;color:var(--muted);font-size:14px;line-height:1.25}
+@media(max-height:700px){.app{gap:7px;padding:9px 12px calc(9px + env(safe-area-inset-bottom))}button{min-height:42px;padding:9px 13px}}
+.board{width:100%;line-height:0}
+canvas{box-sizing:content-box;display:block;touch-action:none;outline:none;border:1px solid #c8d2c7;border-radius:14px;background:#f7f8f3;box-shadow:0 5px 18px #3043430a}
+.buttons{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:15px;color:var(--ink);background:var(--white);border:1px solid #b7c1b9;border-radius:10px;padding:10px 14px;min-height:44px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:active{background:#e5ebe1}
+button:disabled{opacity:.4;cursor:default}
+button.primary{background:#e5ebe1;border-color:#a0afa4}
+button.hidden{display:none}
+.overlay{position:fixed;inset:0;background:#30434366;display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.overlay.hidden{display:none}
+.sheet{background:var(--white);border-radius:14px;padding:14px;width:100%;max-width:560px;display:flex;flex-direction:column;gap:10px;max-height:92vh}
+.sheet h2{margin:0;font-size:17px;font-weight:600;line-height:1.3}
+.sheet textarea{font:13px/1.45 ui-monospace,Menlo,monospace;color:var(--ink);width:100%;flex:1;min-height:40vh;border:1px solid var(--line);border-radius:8px;padding:8px;background:#f7f8f3;resize:none;-webkit-user-select:text;user-select:text}
+.sheet .note{color:var(--muted);font-size:14px;margin:0}
+</style>
+</head>
+<body>
+<div class="app">
+  <header><h1>Ратуша на цепи</h1><div class="lv"><span id="lv"></span><span id="lvname"></span></div></header>
+  <div class="board" id="board"><canvas id="c"></canvas></div>
+  <div class="buttons">
+    <button id="undo" type="button">Отменить ход</button>
+    <button id="restart" type="button">Заново</button>
+    <button id="next" type="button" class="primary hidden">Дальше</button>
+    <button id="copy" type="button">Скопировать журнал</button>
+  </div>
+</div>
+<div class="overlay hidden" id="ov"><div class="sheet"><h2>Журнал плейтеста</h2><textarea id="jt" readonly></textarea><p class="note" id="jn"></p><button id="close" type="button">Закрыть</button></div></div>
+<script>
+(function () {
+'use strict';
+// ===== mechanics/tethered-town-hall/skeleton.js — дословно =====
+const module = { exports: {} };
+// Скелет «Ратуша на цепи» — правила без экрана. Ход один: приковать ратушу (колышек) к клетке двора.
+// Власть ратуши площадная: круг — всё в R шагах от колышка ПО ЗЕМЛЕ; забор # и пруд ~ цепь не пропускают,
+// ворота (проход в заборе) пропускают её на обе стороны. Сразу после переноса ратуша исполняет приказ
+// текущего тика ленты всему кругу разом: П «полив» — сухая клумба цветёт, цветущая залита (партия
+// проиграна), горящая лампа гаснет; С «свет» — тёмная лампа загорается; на остальное приказ не действует.
+// Затем лента шагает на тик — только вперёд, по записанному порядку. Цель: лента кончилась, все клумбы
+// цветут, все лампы горят. Между ходами мир стоит.
+
+// Уровни — данными, ровно три, по одному на ситуацию карточки. tape — расписание приказов, r — длина цепи.
+const levels = [
+  { id: 'делёж', intro: true, r: 1, tape: 'ПППППП',
+    map: ['########', '#bbb...#', '#bbb..b#', '#......#', '#...b..#', '#b....b#', '########'] },
+  { id: 'зажги и не смочи', r: 1, tape: 'ПСПСПСПС',
+    map: ['#########', '#bL...b.#', '#L.....L#', '#..b.b..#', '#.L...L.#', '#########'] },
+  { id: 'обход', r: 2, tape: 'СППСППС',
+    map: ['###########', '#b...#..b.#', '#....#.L..#', '#...b#b...#', '#.L...L...#', '#.~~.#....#', '#b.b.#...L#', '###########'] },
+];
+
+const at = (lv, x, y) => (lv.map[y] && lv.map[y][x]) || '#';
+const open = ch => ch !== '#' && ch !== '~';
+const id = (x, y) => x + ',' + y;
+const parse = m => m.split(',').map(Number);
+const col = x => String.fromCharCode(96 + x);
+
+// Круг власти: все клетки в r шагах от колышка по земле (клумбы и лампы цепь перелегает, забор и пруд — нет).
+function reach(lv, x, y) {
+  const seen = new Set([id(x, y)]); let fr = [[x, y]];
+  for (let k = 0; k < lv.r; k++) { const nx = [];
+    for (const [a, b] of fr) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const p = a + dx, q = b + dy; if (open(at(lv, p, q)) && !seen.has(id(p, q))) { seen.add(id(p, q)); nx.push([p, q]); } }
+    fr = nx; }
+  return seen;
+}
+
+// Состояние: t — сколько тиков ленты исполнено; beds — 0 сухая, 1 цветёт, 2 залита; lamps — 0 тёмная, 1 горит;
+// peg — последний колышек (только для картинки: на будущее он не влияет). apply состояние не меняет.
+function init(lv) {
+  const bedIds = [], lampIds = [];
+  lv.map.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === 'b') bedIds.push(id(x, y)); if (ch === 'L') lampIds.push(id(x, y)); }));
+  return { lv, t: 0, bedIds, lampIds, beds: bedIds.map(() => 0), lamps: lampIds.map(() => 0), peg: null, lost: false, won: false };
+}
+
+// Ход — приковать к любой клетке земли (клумба и лампа — тоже двор). Пустой список — партия кончилась.
+function legal(S) {
+  if (over(S)) return []; const out = [];
+  S.lv.map.forEach((row, y) => [...row].forEach((ch, x) => { if (open(ch)) out.push(id(x, y)); }));
+  return out;
+}
+
+// Ход игрока и такт мира: колышек перенесён → приказ текущего тика ударил по всему кругу → лента шагнула.
+function apply(S, m) {
+  const [x, y] = parse(m), lv = S.lv, order = lv.tape[S.t], circle = reach(lv, x, y);
+  const beds = [...S.beds], lamps = [...S.lamps]; let lost = S.lost;
+  if (order === 'П') {
+    S.bedIds.forEach((k, i) => { if (circle.has(k)) { if (beds[i] === 0) beds[i] = 1; else if (beds[i] === 1) { beds[i] = 2; lost = true; } } });
+    if (!lv.gentle) S.lampIds.forEach((k, i) => { if (circle.has(k)) lamps[i] = 0; });
+  } else S.lampIds.forEach((k, i) => { if (circle.has(k)) lamps[i] = 1; });
+  const t = S.t + 1;
+  const won = !lost && t === lv.tape.length && beds.every(b => b === 1) && lamps.every(l => l === 1);
+  return { ...S, t, beds, lamps, lost, won, peg: [x, y] };
+}
+
+const won = S => S.won;
+const over = S => S.won || S.lost || S.t >= S.lv.tape.length;
+// Будущее зависит только от позиции ленты и состояния клумб и ламп; где стоял прошлый колышек, ничего не решает.
+const key = S => [S.t, S.beds.join(''), S.lamps.join('')].join('|');
+// Мера из карточки, строка «Ближе к цели»: «цветёт и горит X из N».
+const score = S => S.beds.filter(b => b === 1).length + S.lamps.filter(l => l === 1).length;
+
+const LEGEND = '@ колышек  : круг власти — всё в R шагах по земле  # забор  ~ пруд  . земля  b сухая клумба  * цветёт  x залита  L лампа тёмная  K лампа горит';
+function render(S) {
+  const lv = S.lv, tape = lv.tape, circle = S.peg ? reach(lv, S.peg[0], S.peg[1]) : new Set();
+  const head = `тик ${S.t} из ${tape.length} · следующий приказ: ${tape[S.t] || 'нет, лента кончилась'} · лента ${tape.slice(0, S.t).toLowerCase()}│${tape.slice(S.t)} · колышек: ${S.peg ? col(S.peg[0]) + S.peg[1] : 'ещё не поставлен'} · цветёт и горит ${score(S)} из ${S.beds.length + S.lamps.length}`;
+  const rows = lv.map.map((row, y) => [...row].map((ch, x) => {
+    const k = id(x, y), b = S.bedIds.indexOf(k), l = S.lampIds.indexOf(k);
+    if (S.peg && S.peg[0] === x && S.peg[1] === y && b < 0 && l < 0) return '@';   // под колышком клумба/лампа видны своим состоянием
+    if (b >= 0) return 'b*x'[S.beds[b]];
+    if (l >= 0) return S.lamps[l] ? 'K' : 'L';
+    return circle.has(k) ? ':' : ch;
+  }).join('')).map((s, y) => y + ' ' + s);
+  return [head, '  ' + [...lv.map[0]].map((_, x) => x ? col(x) : ' ').join(''), ...rows, LEGEND].join('\n');
+}
+
+module.exports = {
+  levels, init, legal, apply, won, over, key, render, score,
+  moveName: m => { const [x, y] = parse(m); return 'колышек ' + col(x) + y; },      // клетка: буква — столбец, цифра — строка
+  // Главный параметр: длина цепи R — решает, что накрывается одним приказом, а что придётся делить.
+  PARAM: { name: 'длина цепи R', get: lv => lv.r, set: (lv, v) => ({ ...lv, r: v }) },
+  // Элементы роста из карточки, уже работающие в правилах; strip возвращает тот же уровень без элемента.
+  ELEMENTS: [
+    { name: 'лампы и приказ «свет» в ленте', strip: lv => ({ ...lv, tape: lv.tape.replace(/С/g, ''), map: lv.map.map(r => r.replace(/L/g, '.')) }) },
+    { name: 'полив гасит лампу', strip: lv => ({ ...lv, gentle: true }) },
+    { name: 'забор', strip: lv => ({ ...lv, map: lv.map.map((r, y) => y === 0 || y === lv.map.length - 1 ? r : '#' + r.slice(1, -1).replace(/#/g, '.') + '#') }) },
+  ],
+};
+const SK = module.exports;
+
+// ===== mechanics/tethered-town-hall/levels.js — дословно =====
+const EXTRA_LEVELS = (function (module) {
+// Дополнительные уровни «Ратуши на цепи» (этап 6) — сверх трёх из skeleton.js, того же вида, что levels скелета.
+// Карта: # забор, ~ пруд, . земля, b сухая клумба, L тёмная лампа. r — длина цепи, tape — лента приказов (П полив, С свет).
+// Каждому уровню — одна новая идея. Числа ботов — в levels.json (пишет skeleton_check --levels).
+module.exports = [
+  // «Лампа над клумбой»: лампы зажжены первыми тиками и стоят над клумбами — колышек на клумбу не ставить,
+  // поливать кругом снизу; грядку резать вдоль (пары a–b и c–d), поперечный круг a–c оставляет недосягаемые b и d.
+  { id: 'лампа над клумбой', r: 1, tape: 'ССПП',
+    map: ['########', '#.L.L..#', '#.b.b..#', '#......#', '#.b#b.L#', '########'] },
+
+  // «Два цветка»: цепь вдвое длиннее, круг — ромб. Два кольца-цветка соприкасаются одним лепестком;
+  // его нельзя полить дважды: одно кольцо берётся центром целиком, второе — двумя дугами.
+  { id: 'два цветка', r: 2, tape: 'ППП',
+    map: ['###########', '#.........#', '#..b...b..#', '#.b.b.b.b.#', '#b...b...b#', '#.b.b.b.b.#', '#..b...b..#', '#.........#', '###########'] },
+
+  // «Угол»: стены режут круг. Клумбы в углу накрываются только с углового колышка — любой другой круг заденет
+  // лампу рядом; грядку 3×3 не брать центром: у чужой клумбы у стены не останется чистого круга.
+  { id: 'угол', r: 2, tape: 'СППП',
+    map: ['##########', '#bb......#', '#b.L.bbbb#', '#....bbb.#', '#....bbb.#', '#........#', '##########'] },
+
+  // «Пруд-щит»: цепь по земле через воду не идёт. Лампа за прудом стоит рядом с цветком, но полив её не достанет —
+  // её зажигают первым тиком; лампу над второй грядкой — только после её полива.
+  { id: 'пруд-щит', r: 2, tape: 'СПСП',
+    map: ['###########', '#.......L.#', '#..b...bbb#', '#.b.b..bbb#', '#b..~L.bbb#', '#.b.b.....#', '#..b......#', '###########'] },
+
+  // «Лампа в сердцевине»: тот же цветок, но в его середине — лампа. Колышек ставят на неё: полив тёмную лампу
+  // не трогает, а последний световой тик зажигает её с того же места.
+  { id: 'лампа в сердцевине', r: 2, tape: 'ПППС',
+    map: ['###########', '#.........#', '#..b...b..#', '#.b.b.b.b.#', '#b.L.b...b#', '#.b.b.b.b.#', '#..b...b..#', '#.........#', '###########'] },
+];
+  return module.exports;
+})({ exports: {} });
+
+main();
+
+// ===== Прототип: состояние партии, журнал, хук window.TOWNHALL (без DOM) =====
+function main() {
+  const ALL = SK.levels.concat(EXTRA_LEVELS);
+  // par и планы — из skeleton.json и levels.json (skeleton_check 2)
+  const REPORT = [
+    { par: 6, plan: ['колышек a1', 'колышек f1', 'колышек c2', 'колышек d3', 'колышек a4', 'колышек f4'] },
+    { par: 8, plan: ['колышек a1', 'колышек a1', 'колышек d1', 'колышек g1', 'колышек e1', 'колышек b3', 'колышек d3', 'колышек f3'] },
+    { par: 7, plan: ['колышек f1', 'колышек a1', 'колышек i1', 'колышек i4', 'колышек e4', 'колышек a6', 'колышек d4'] },
+    { par: 4, plan: ['колышек c1', 'колышек f3', 'колышек b3', 'колышек d3'] },
+    { par: 3, plan: ['колышек d1', 'колышек g4', 'колышек b5'] },
+    { par: 4, plan: ['колышек b1', 'колышек a1', 'колышек g1', 'колышек e4'] },
+    { par: 4, plan: ['колышек e2', 'колышек h3', 'колышек f1', 'колышек c4'] },
+    { par: 4, plan: ['колышек d1', 'колышек g4', 'колышек b5', 'колышек c2'] },
+  ];
+
+  const now = () => Date.now();
+  const G = { level: 1, cur: init(ALL[0]), history: [], preview: null, view: null, on: null, modal: false, ALL,
+    // журнал плейтеста — по уровню: время до первой победы, ходы, отмены, рестарты, провалы двух видов, подсказки
+    log: ALL.map((lv, i) => ({ n: i + 1, id: lv.id, loaded: false, moves: 0, movesAtWin: null, undos: 0, restarts: 0, flooded: 0, tapeEnded: 0, hints: 0, won: false, winMs: null, accumMs: 0, sinceMs: null, seq: [] })) };
+  // время уровня идёт, только когда страница видима и журнал не открыт
+  const active = () => (typeof document === 'undefined' || !document.hidden) && !G.modal;
+  const elapsed = r => r.accumMs + (r.sinceMs != null ? now() - r.sinceMs : 0);
+  const pause = r => { if (r.sinceMs != null) { r.accumMs += now() - r.sinceMs; r.sinceMs = null; } };
+  const resume = r => { if (r.sinceMs == null && active()) r.sinceMs = now(); };
+  G.pause = pause; G.resume = resume;
+  const emit = () => { if (G.on) G.on(); };
+  const state = () => { const S = G.cur; return { t: S.t, beds: S.beds.slice(), lamps: S.lamps.slice(), peg: S.peg ? S.peg.slice() : null, lost: S.lost, won: S.won, tape: S.lv.tape, r: S.lv.r, level: G.level, id: S.lv.id }; };
+
+  function journalText() {
+    const secs = ms => Math.round(ms / 1000) + ' с';
+    const L = ['Ратуша на цепи — журнал плейтеста, ' + new Date().toLocaleString('ru-RU')];
+    G.log.forEach(r => {
+      if (!r.loaded) { L.push('Уровень ' + r.n + ' «' + r.id + '»: не начат'); return; }
+      const head = r.won ? 'победа за ' + secs(r.winMs) + ' · ходов до победы ' + r.movesAtWin : 'победы нет · на уровне ' + secs(elapsed(r));
+      L.push('Уровень ' + r.n + ' «' + r.id + '»: ' + head + ' · ходы ' + r.moves + ' · отмены ' + r.undos + ' · рестарты ' + r.restarts +
+        ' · провалы: залитая клумба ' + r.flooded + ', лента кончилась ' + r.tapeEnded + ' · подсказки ' + r.hints);
+      if (r.seq.length) L.push('  ' + (r.seq.length > 400 ? r.seq.slice(0, 200).join(' ') + ' … ' + r.seq.slice(-200).join(' ') : r.seq.join(' ')));
+    });
+    L.push('Пометки: ◌ погасила лампу · × клумба залита · ∎ лента кончилась · ⟲ отмена · ⟳ заново · ✓ победа');
+    return L.join('\n');
+  }
+
+  const H = {
+    load(n) {
+      n = Math.max(1, Math.min(ALL.length, Math.floor(Number(n)) || 1));
+      const old = G.log[G.level - 1]; if (old.loaded) pause(old);
+      G.level = n; G.cur = init(ALL[n - 1]); G.history = []; G.preview = null;
+      const r = G.log[n - 1]; r.loaded = true; resume(r);
+      emit(); return state();
+    },
+    state,
+    legal: () => legal(G.cur),
+    step(m) {
+      if (typeof m !== 'string' || !legal(G.cur).includes(m)) return state();
+      const prev = G.cur; G.history.push(prev); G.cur = apply(G.cur, m); G.preview = null;
+      const r = G.log[G.level - 1]; r.moves++;
+      const [px, py] = parse(m); const putOut = prev.lamps.some((v, i) => v === 1 && G.cur.lamps[i] === 0);
+      r.seq.push(col(px) + py + (putOut ? '◌' : '') + (G.cur.lost ? '×' : (!G.cur.won && over(G.cur)) ? '∎' : G.cur.won ? '✓' : ''));
+      if (G.cur.won && !r.won) { r.won = true; r.winMs = elapsed(r); r.movesAtWin = r.moves; }
+      if (G.cur.lost) r.flooded++; else if (over(G.cur) && !G.cur.won) r.tapeEnded++;
+      emit(); return state();
+    },
+    undo() {
+      if (!G.history.length) return state();
+      G.cur = G.history.pop(); G.log[G.level - 1].undos++; G.log[G.level - 1].seq.push('⟲'); G.preview = null;
+      emit(); return state();
+    },
+    restart() {
+      if (G.history.length) { G.log[G.level - 1].restarts++; G.log[G.level - 1].seq.push('⟳'); }
+      G.cur = init(ALL[G.level - 1]); G.history = []; G.preview = null;
+      emit(); return state();
+    },
+    // только для тестов, на игру не влияют
+    names: () => legal(G.cur).map(m => ({ move: m, name: SK.moveName(m) })),
+    cellXY(m) { return G.view ? G.view.cellXY(m) : null; },
+    btnXY(label) { return G.view ? G.view.btnXY(label) : null; },
+    plan: () => REPORT[G.level - 1].plan.slice(),
+    journal: journalText,
+  };
+  window.TOWNHALL = H;
+  G.log[0].loaded = true; resume(G.log[0]);
+  if (typeof document !== 'undefined') initUI(G, H);
+}
+
+// ===== Экран: canvas со спрайтами из assets.svg, касания, кнопки, журнал =====
+function initUI(G, H) {
+  const $ = s => document.getElementById(s);
+  const board = $('board'), canvas = $('c'), ctx = canvas.getContext('2d');
+  const el = { undo: $('undo'), restart: $('restart'), next: $('next'), copy: $('copy'), lv: $('lv'), lvname: $('lvname'), ov: $('ov'), jt: $('jt'), jn: $('jn'), close: $('close') };
+  const FONT = '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
+  const INK = '#304343', MUTED = '#566963';
+  // координаты спрайтов — из комментария в начале assets.svg (лист 768 × 640, клетка 128)
+  const SHEET = { ground: [0, 0], 'bed-dry': [128, 0], 'bed-bloom': [256, 0], 'bed-flooded': [384, 0], 'lamp-off': [512, 0], 'lamp-on': [640, 0],
+    peg: [0, 128], 'town-hall': [128, 128], 'chain-h': [256, 128], 'chain-v': [384, 128], 'fence-h': [512, 128], 'fence-v': [640, 128],
+    pond: [0, 256], gate: [128, 256], 'order-water': [256, 256], 'order-light': [384, 256], 'reach-fill': [512, 256], 'reach-edge': [640, 256],
+    'peg-preview': [0, 384], 'mark-water': [128, 384], 'mark-flood': [256, 384], 'mark-extinguish': [384, 384], 'mark-ignite': [512, 384], undo: [640, 384],
+    'tape-water': [0, 512], 'tape-light': [128, 512], 'tape-current': [256, 512], 'tape-done': [384, 512], complete: [512, 512], 'chain-elbow': [640, 512] };
+  // пока лист не загрузился — цветные пятна того же смысла
+  const FALLBACK = { 'bed-dry': '#c9cfc7', 'bed-bloom': '#9fb3a2', 'bed-flooded': '#e2f0f4', 'lamp-off': '#d9e1dd', 'lamp-on': '#f8edcf', 'reach-fill': '#dde5df',
+    'fence-h': '#abb6ae', 'fence-v': '#abb6ae', pond: '#bdcecc', gate: '#d6ddd5', 'tape-water': '#e2f0f4', 'tape-light': '#f8edcf', 'mark-water': '#367e96',
+    'mark-flood': '#b14349', 'mark-extinguish': '#367e96', 'mark-ignite': '#b47b20', peg: INK, 'peg-preview': '#8a9992', 'town-hall': '#dce2da' };
+  const img = new Image(); let ready = false;
+  img.onload = () => { ready = true; draw(); };
+  img.src = 'assets.svg';
+  let geo = null, ptr = null;
+
+  G.on = () => { layout(); syncButtons(); draw(); };
+  G.view = {
+    cellXY(m) {
+      if (!geo) return null; const [x, y] = parse(String(m));
+      if (!(x >= 0 && y >= 0 && x < geo.cols && y < geo.rows)) return null;
+      const r = canvas.getBoundingClientRect();
+      return [Math.round(r.left + canvas.clientLeft + window.scrollX + geo.ox + x * geo.c + geo.c / 2), Math.round(r.top + canvas.clientTop + window.scrollY + geo.oy + y * geo.c + geo.c / 2)];
+    },
+    btnXY(label) {
+      const b = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === label);
+      if (!b || b.disabled || !b.getClientRects().length) return null;
+      const r = b.getBoundingClientRect();
+      return [Math.round(r.left + window.scrollX + r.width / 2), Math.round(r.top + window.scrollY + r.height / 2)];
+    },
+  };
+
+  // ---- геометрия: ширина листа, размер клетки, начало двора ----
+  function layout() {
+    const lv = G.cur.lv, cols = lv.map[0].length, rows = lv.map.length;
+    const W = Math.max(280, Math.min(board.clientWidth - 2, 560));
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const gut = 22, padR = 4;
+    const c = Math.min(56, Math.floor((W - gut - padR) / cols));
+    const left = Math.floor((W - gut - cols * c - padR) / 2);
+    const oy = 120;                                   // строка цепи и счёта · лента · следующий приказ · подписи столбцов
+    const HH = oy + rows * c + 34;                    // внизу строка состояния
+    geo = { W, H: HH, c, ox: left + gut, oy, cols, rows };
+    if (canvas.clientWidth !== W || canvas.clientHeight !== HH) {
+      canvas.style.width = W + 'px'; canvas.style.height = HH + 'px';
+      canvas.width = Math.round(W * dpr); canvas.height = Math.round(HH * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  // ---- примитивы ----
+  function rr(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r); ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath(); }
+  function text(s, x, y, o) { o = o || {}; ctx.font = (o.weight || 400) + ' ' + (o.size || 15) + 'px ' + FONT; ctx.textAlign = o.align || 'left'; ctx.textBaseline = o.baseline || 'alphabetic'; ctx.fillStyle = o.color || INK; ctx.fillText(s, x, y); }
+  function spr(name, x, y, s) {
+    if (ready) { const p = SHEET[name]; ctx.drawImage(img, p[0], p[1], 128, 128, x, y, s, s); return; }
+    const f = FALLBACK[name]; if (!f) return; ctx.fillStyle = f; rr(x + 2, y + 2, s - 4, s - 4, s * 0.12); ctx.fill();
+  }
+  function edge(cx, cy, s, rot) { if (!ready) return; ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot * Math.PI / 2); ctx.drawImage(img, 640, 256, 128, 128, -s / 2, -s / 2, s, s); ctx.restore(); }
+  const steps = r => r === 1 ? 'шаг' : r < 5 ? 'шага' : 'шагов';
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+  // что изменит следующий приказ с клетки m — тем же apply скелета
+  function effects(S, m) {
+    const N = apply(S, m), out = [];
+    S.bedIds.forEach((k, i) => { if (S.beds[i] === 0 && N.beds[i] === 1) out.push({ cell: k, mark: 'mark-water' }); else if (S.beds[i] === 1 && N.beds[i] === 2) out.push({ cell: k, mark: 'mark-flood' }); });
+    S.lampIds.forEach((k, i) => { if (S.lamps[i] === 1 && N.lamps[i] === 0) out.push({ cell: k, mark: 'mark-extinguish' }); else if (S.lamps[i] === 0 && N.lamps[i] === 1) out.push({ cell: k, mark: 'mark-ignite' }); });
+    return out;
+  }
+
+  function status(S) {
+    const T = S.lv.tape.length, name = p => col(p[0]) + p[1];
+    if (S.lost) return '×  Клумба залита · можно отменить';
+    if (S.won) return G.level === G.ALL.length ? '✓  Все дворы в порядке' : '✓  Двор в порядке';
+    if (over(S)) return 'Лента кончилась · можно отменить';
+    if (G.preview) return 'Колышек сюда: ' + name(parse(G.preview)) + ' · исполнено ' + S.t + ' из ' + T;
+    if (S.peg) return 'Колышек: ' + name(S.peg) + ' · исполнено ' + S.t + ' из ' + T;
+    return 'Выберите клетку земли';
+  }
+
+  // ---- двор: земля → круг → предметы → граница круга → ратуша с колышком → отметки ----
+  function drawBoard(S) {
+    const lv = S.lv, c = geo.c, ox = geo.ox, oy = geo.oy, cols = geo.cols, rows = geo.rows;
+    const peg = G.preview ? parse(G.preview) : S.peg;
+    const circle = peg ? reach(lv, peg[0], peg[1]) : null;
+    const nb = (x, y) => (lv.map[y] && lv.map[y][x]) || null;
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      const X = ox + x * c, Y = oy + y * c, ch = lv.map[y][x];
+      if (ch === '#') spr(nb(x, y - 1) === '#' || nb(x, y + 1) === '#' ? 'fence-v' : 'fence-h', X, Y, c);
+      else if (ch === '~') spr('pond', X, Y, c);
+      else if (circle && circle.has(id(x, y))) spr('reach-fill', X, Y, c);
+      else spr('ground', X, Y, c);
+      if (ch !== '#' && ch !== '~' && ((nb(x - 1, y) === '#' && nb(x + 1, y) === '#') || (nb(x, y - 1) === '#' && nb(x, y + 1) === '#'))) spr('gate', X, Y, c);
+    }
+    S.bedIds.forEach((k, i) => { const [x, y] = parse(k); spr(['bed-dry', 'bed-bloom', 'bed-flooded'][S.beds[i]], ox + x * c, oy + y * c, c); });
+    S.lampIds.forEach((k, i) => { const [x, y] = parse(k); spr(S.lamps[i] ? 'lamp-on' : 'lamp-off', ox + x * c, oy + y * c, c); });
+    if (circle) for (const k of circle) {
+      const [x, y] = parse(k), cx = ox + x * c + c / 2, cy = oy + y * c + c / 2;
+      if (!circle.has(id(x, y - 1))) edge(cx, cy, c, 0);
+      if (!circle.has(id(x + 1, y))) edge(cx, cy, c, 1);
+      if (!circle.has(id(x, y + 1))) edge(cx, cy, c, 2);
+      if (!circle.has(id(x - 1, y))) edge(cx, cy, c, 3);
+    }
+    if (peg) {
+      const X = ox + peg[0] * c, Y = oy + peg[1] * c, pv = !!G.preview;
+      ctx.lineWidth = 1.5; ctx.strokeStyle = INK; if (pv) ctx.setLineDash([3, 2]);
+      rr(X + 1, Y + 1, c - 2, c - 2, 3); ctx.stroke(); ctx.setLineDash([]);
+      spr('town-hall', X + 0.03 * c, Y - 0.06 * c, 0.42 * c); spr('chain-h', X + 0.33 * c, Y - 0.08 * c, 0.39 * c); spr(pv ? 'peg-preview' : 'peg', X, Y, c);
+    }
+    if (G.preview) for (const e of effects(S, G.preview)) { const [x, y] = parse(e.cell); spr(e.mark, ox + x * c, oy + y * c + (e.cell === G.preview ? c / 2 : 0), c); }
+  }
+
+  function draw() {
+    if (!geo) return;
+    const S = G.cur, lv = S.lv, W = geo.W, HH = geo.H, c = geo.c, ox = geo.ox, oy = geo.oy;
+    ctx.clearRect(0, 0, W, HH); ctx.fillStyle = '#f7f8f3'; ctx.fillRect(0, 0, W, HH);
+    text('Цепь: ' + lv.r + ' ' + steps(lv.r), 16, 22, { weight: 500 });
+    text('Цветёт и горит ' + score(S) + ' / ' + (S.beds.length + S.lamps.length), W - 16, 22, { weight: 500, align: 'right' });
+    // лента расписания: исполненное приглушено с галочкой, текущий тик в рамке
+    const tape = lv.tape, m = tape.length, T = Math.min(34, Math.floor((W - 32) / m) - 6), gap = 6, total = m * T + (m - 1) * gap, x0 = Math.round((W - total) / 2), y0 = 30;
+    ctx.strokeStyle = '#b7c1b9'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x0 + T / 2, y0 + T / 2); ctx.lineTo(x0 + total - T / 2, y0 + T / 2); ctx.stroke();
+    for (let i = 0; i < m; i++) {
+      const x = x0 + i * (T + gap), s = tape[i] === 'П' ? 'tape-water' : 'tape-light';
+      if (i < S.t) { ctx.globalAlpha = .42; spr(s, x, y0, T); ctx.globalAlpha = 1; spr('tape-done', x, y0, T); }
+      else { spr(s, x, y0, T); if (i === S.t) spr('tape-current', x, y0, T); }
+    }
+    // следующий приказ крупно
+    const iy = y0 + T + 8, isz = 28; let icon, label;
+    if (S.lost) label = 'Партия остановлена';
+    else if (S.won) { icon = 'complete'; label = 'Все приказы исполнены'; }
+    else if (over(S)) label = 'Лента кончилась';
+    else { const o = tape[S.t]; icon = o === 'П' ? 'order-water' : 'order-light'; label = (G.preview ? 'Предпросмотр · ' : '') + 'следующий приказ: ' + (o === 'П' ? 'полив' : 'свет'); }
+    ctx.font = '400 14px ' + FONT; const tw = ctx.measureText(label).width, iw = icon ? isz + 8 : 0, sx = Math.round((W - iw - tw) / 2);
+    if (icon) spr(icon, sx, iy, isz);
+    text(label, sx + iw, iy + isz / 2 + 5, { size: 14, color: MUTED });
+    // подписи столбцов и строк
+    for (let x = 1; x < geo.cols - 1; x++) text(col(x), ox + x * c + c / 2, oy - 6, { size: 12, color: '#6a7d71', align: 'center' });
+    for (let y = 1; y < geo.rows - 1; y++) text(String(y), ox - 6, oy + y * c + c / 2 + 4, { size: 12, color: '#6a7d71', align: 'right' });
+    drawBoard(S);
+    text(status(S), W / 2, HH - 12, { weight: 500, align: 'center' });
+  }
+
+  function syncButtons() {
+    const h = G.history.length > 0;
+    el.undo.disabled = !h; el.restart.disabled = !h;
+    el.next.classList.toggle('hidden', !(G.cur.won && G.level < G.ALL.length));
+    el.lv.textContent = 'Уровень ' + G.level + ' из ' + G.ALL.length; el.lvname.textContent = cap(G.cur.lv.id);
+  }
+
+  // ---- управление: касание или клик по клетке; пока палец ведёт — круг власти этой клетки ----
+  function cellAt(e) {
+    if (!geo) return null;
+    const r = canvas.getBoundingClientRect(), px = e.clientX - r.left - canvas.clientLeft, py = e.clientY - r.top - canvas.clientTop;
+    const x = Math.floor((px - geo.ox) / geo.c), y = Math.floor((py - geo.oy) / geo.c);
+    if (x < 0 || y < 0 || x >= geo.cols || y >= geo.rows) return null;
+    const mv = id(x, y); return legal(G.cur).includes(mv) ? mv : null;
+  }
+  function setPreview(mv) { if (G.preview === mv) return; G.preview = mv; draw(); }
+  canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button !== 0) return; ptr = e.pointerId; try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* без захвата */ } setPreview(cellAt(e)); e.preventDefault(); });
+  canvas.addEventListener('pointermove', e => { if (ptr !== null && e.pointerId !== ptr) return; setPreview(cellAt(e)); });
+  canvas.addEventListener('pointerup', e => { if (ptr !== e.pointerId) return; ptr = null; const mv = cellAt(e); setPreview(null); if (mv) H.step(mv); e.preventDefault(); });
+  canvas.addEventListener('pointercancel', e => { if (ptr === e.pointerId) ptr = null; setPreview(null); });
+  canvas.addEventListener('pointerleave', () => { if (ptr === null) setPreview(null); });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  el.undo.onclick = () => H.undo();
+  el.restart.onclick = () => H.restart();
+  el.next.onclick = () => H.load(G.level + 1);
+  el.close.onclick = closeJournal;
+  el.copy.onclick = openJournal;
+  function openJournal() {
+    const text = H.journal(), r = G.log[G.level - 1];
+    el.jt.value = text; G.modal = true; G.pause(r); el.ov.classList.remove('hidden');
+    let note;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        el.jn.textContent = '';
+        navigator.clipboard.writeText(text).then(() => { el.jn.textContent = 'Журнал скопирован в буфер обмена.'; }, () => { el.jn.textContent = 'Не удалось скопировать автоматически — выделите текст и скопируйте вручную.'; });
+        return;
+      }
+      el.jt.focus(); el.jt.select(); el.jt.setSelectionRange(0, text.length);
+      note = document.execCommand('copy') ? 'Журнал скопирован в буфер обмена.' : 'Выделите текст и скопируйте вручную.';
+    } catch (e) { note = 'Выделите текст и скопируйте вручную.'; }
+    el.jn.textContent = note;
+  }
+  function closeJournal() { G.modal = false; el.ov.classList.add('hidden'); G.resume(G.log[G.level - 1]); }
+  document.addEventListener('visibilitychange', () => { const r = G.log[G.level - 1]; if (document.hidden) G.pause(r); else G.resume(r); });
+  window.addEventListener('resize', () => { layout(); draw(); });
+
+  layout(); syncButtons(); draw();
+}
+})();
+</script>
+</body>
+</html>
