@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#f6f3ec">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M18 40a10 10 0 0 1 2-19a12 12 0 0 1 23-2a9 9 0 0 1 3 18z' fill='%23fffaf6' stroke='%23d9b8b0' stroke-width='3'/%3E%3Ccircle cx='26' cy='32' r='2.5' fill='%233d4a3f'/%3E%3Ccircle cx='38' cy='32' r='2.5' fill='%233d4a3f'/%3E%3C/svg%3E">
+<title>Подтянуть переполох — понятно ли с первого взгляда, кто и куда полетит от следующего нажатия, — и остаётся ли игра спокойной, когда одно нажатие двигает всё в зоне сердца?</title>
+<!--
+Подтянуть переполох · прототип. Один файл, без библиотек и сети; canvas, один экран.
+Логика правил — mechanics/flurry-pull/skeleton.js и levels.js, вставленные дословно (блоки 1–2); обёртка хука window.FLURRY — блок 3.
+Лист спрайтов (сетка 128×128) нарисован внутри файла и встроен в data-URL: prototypes/flurry-pull/assets.svg и reference.html
+на момент сборки отсутствовали. Вид — по разделу спеки «Что видно на экране».
+Отмена хода в спеке есть («выйти можно только отменой») — кнопка «Отменить» в HUD (спека: «кнопки «Отменить» и «Заново»); после проигрышного хода игрок жмёт её и оказывается на ход назад.
+-->
+<style>
+html,body{margin:0;height:100%;background:#f6f3ec;overflow:hidden;-webkit-text-size-adjust:100%}
+#game{position:fixed;inset:0;display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;cursor:default}
+#journal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(61,74,63,.38);padding:16px;font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#3d4a3f;z-index:5}
+#journal.show{display:flex}
+#journal .box{background:#fff;border-radius:14px;max-width:520px;width:100%;max-height:86vh;display:flex;flex-direction:column;box-shadow:0 12px 40px rgba(61,74,63,.22);overflow:hidden}
+#journal h2{font:normal 20px Georgia,'Times New Roman',serif;margin:16px 20px 8px}
+#journal pre{margin:0 20px 8px;white-space:pre-wrap;word-break:break-word;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow:auto;flex:1;color:#3d4a3f}
+#journal .btns{display:flex;gap:10px;padding:12px 20px 18px;flex-wrap:wrap}
+#journal button{font:14px -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:10px 16px;border-radius:9px;border:1px solid #7b6fb1;background:#fff;color:#3d4a3f;cursor:pointer}
+#journal button.primary{background:#7b6fb1;color:#fff;border-color:#7b6fb1}
+.probe{position:fixed;left:-9999px;width:0;height:0;visibility:hidden}
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Подтянуть переполох — утренний сад: сердце-облачко, воробьи, кусты и садовница"></canvas>
+<div id="journal" role="dialog" aria-modal="true" aria-label="Журнал плейтеста"><div class="box"><h2>Журнал плейтеста</h2><pre id="jtext"></pre><div class="btns"><button id="jcopy" class="primary">Скопировать</button><button id="jclear">Очистить журнал</button><button id="jclose">Закрыть</button></div></div></div>
+<div class="probe" id="pt" style="height:env(safe-area-inset-top)"></div><div class="probe" id="pb" style="height:env(safe-area-inset-bottom)"></div>
+<script>
+// ---------- 1. Скелет правил: mechanics/flurry-pull/skeleton.js дословно (module.exports → window.__FLURRY_SKEL) ----------
+(function () { const module = { exports: {} };
+// Скелет «Подтянуть переполох» (приближать × переполох): правила без экрана, Node без зависимостей и случайности.
+// Карта уровня: # изгородь, . лужайка, a b воробьи, A B кусты их лент, G садовница, * старт сердца.
+// Ход — нажатие на клетку. Такт: сперва прыжки — всякий на ряду или столбце сердца не дальше R клеток прыгает на
+// клетку от сердца вдоль своей линии; потом шаг сердца к нажатой клетке по дальней оси (поровну — по горизонтали).
+// «на месте» — нажатие на само сердце (или туда, где шага нет): прыжки идут, шага нет. growth — элементы роста уровня.
+
+const DIRS = { влево: [-1, 0], вправо: [1, 0], вверх: [0, -1], вниз: [0, 1] }, STAY = 'на месте';
+const levels = [
+  { id: 'с дальней стороны', intro: true, R: 1,
+    map: ['#######', '#..A..#', '#..a..#', '#.....#', '#...bB#', '#.*...#', '#######'] },
+  { id: 'садовница на дорожке', R: 1,
+    map: ['#######', '##A####', '##a####', '##.#..#', '#.G.b.#', '##...B#', '##.*..#', '#######'] },
+  { id: 'по порядку', R: 2, growth: ['куст держит'],
+    map: ['########', '#######A', '#.......', '#..*a.bB', '#.......', '#......#', '########'] },
+];
+
+const at = (lv, x, y) => (lv.map[y] && lv.map[y][x]) || '#';
+const open = (lv, x, y) => at(lv, x, y) !== '#';
+const same = (p, q) => p[0] === q[0] && p[1] === q[1];
+const has = (lv, g) => Array.isArray(lv.growth) && lv.growth.includes(g);
+
+// Начальное состояние; apply его не меняет, а возвращает новое.
+function init(level) {
+  const S = { level, heart: null, birds: {}, bush: {}, gardener: null };
+  level.map.forEach((row, y) => [...row].forEach((ch, x) => {
+    if (ch === '*') S.heart = [x, y]; else if (ch === 'G') S.gardener = [x, y];
+    else if (/[a-c]/.test(ch)) S.birds[ch] = [x, y]; else if (/[A-C]/.test(ch)) S.bush[ch.toLowerCase()] = [x, y]; }));
+  return flags(S);
+}
+const home = (S, k) => !!S.bush[k] && same(S.birds[k], S.bush[k]);
+const held = (S, k) => !!S.birds[k] && home(S, k) && has(S.level, 'куст держит');   // устроенный воробей не прыгает
+const pieces = S => { const P = new Map(Object.entries(S.birds)); if (S.gardener) P.set('g', S.gardener); return P; };
+// Угол: клетка, из которой воробей не выпрыгнет никаким ходом — нет стороны, где есть куда прыгать и откуда сердцу подойти.
+const corner = (lv, x, y) => Object.values(DIRS).every(([dx, dy]) => !open(lv, x + dx, y + dy) ||
+  !Array.from({ length: lv.R }, (_, i) => i + 1).some(k => open(lv, x - dx * k, y - dy * k)));
+
+// Прыжки: перед прыгающим изгородь или тот, кто не прыгает, — стоит; прыгают разом, в освободившуюся клетку попадают
+// (луч решается от края к сердцу). Возвращает Map «фигура → новая клетка» только для прыгнувших.
+function jumped(S) {
+  const P = pieces(S), [hx, hy] = S.heart, J = new Map();
+  for (const [dx, dy] of Object.values(DIRS)) {
+    const d = ([, [x, y]]) => dx ? x - hx : y - hy, side = dx || dy;
+    const line = [...P].filter(e => !held(S, e[0]) && (dx ? e[1][1] === hy : e[1][0] === hx) && d(e) * side > 0 && Math.abs(d(e)) <= S.level.R)
+      .sort((a, b) => Math.abs(d(b)) - Math.abs(d(a)));
+    for (const [k, [x, y]] of line) { const t = [x + dx, y + dy], occ = [...P].find(([, q]) => same(q, t));
+      if (open(S.level, t[0], t[1]) && (!occ || J.has(occ[0]))) J.set(k, t); }
+  }
+  return J;
+}
+
+// Сердце заперто: вокруг изгородь и те, кто не может прыгнуть.
+function boxed(S) {
+  const J = jumped(S), P = pieces(S);
+  return Object.values(DIRS).every(([dx, dy]) => { const t = [S.heart[0] + dx, S.heart[1] + dy];
+    return !open(S.level, t[0], t[1]) || [...P.keys()].some(k => same(J.get(k) || P.get(k), t)); });
+}
+
+// Ход игрока и такт мира: прыжки, потом шаг сердца (в занятую клетку и изгородь не входит).
+function tick(S, move) {
+  const J = jumped(S), P = pieces(S), at_ = k => J.get(k) || P.get(k), N = { ...S, birds: {} };
+  for (const k in S.birds) N.birds[k] = at_(k);
+  if (S.gardener) N.gardener = at_('g');
+  const d = DIRS[move], t = d && [S.heart[0] + d[0], S.heart[1] + d[1]];
+  if (d && open(S.level, t[0], t[1]) && ![...P.keys()].some(k => same(at_(k), t))) N.heart = t;
+  return flags(N);
+}
+// Цель: каждый воробей в кусте своей ленты. Провал: воробей в углу не в своём кусту или сердце заперто.
+function flags(S) {
+  S.won = Object.keys(S.birds).every(k => home(S, k));
+  S.dead = !S.won && (Object.keys(S.birds).some(k => !home(S, k) && corner(S.level, ...S.birds[k])) || boxed(S));
+  return S;
+}
+
+// Допустимые ходы: «на месте» всегда; направление — если сердце туда действительно шагнёт (после прыжков).
+const legal = S => (S.won || S.dead) ? [] : [STAY, ...Object.keys(DIRS).filter(m => !same(tick(S, m).heart, S.heart))];
+const apply = (S, move) => tick(S, move);
+const won = S => S.won;
+const over = S => S.won || S.dead;
+// Одинаковые состояния — одинаковый ключ: сердце, воробьи, садовница.
+const key = S => [S.heart, ...Object.keys(S.birds).sort().map(k => k + S.birds[k]), S.gardener].join('|');
+// Мера из карточки: «в кустах X из N».
+const score = S => Object.keys(S.birds).filter(k => home(S, k)).length;
+
+// Картинка знаками: последней строкой — легенда.
+const LEGEND = '@ сердце переполоха  a b воробьи вне куста (прыгают прочь от сердца)  A B пустые кусты  * воробей в своём кусте  G садовница  # изгородь  . лужайка';
+function render(S) {
+  const pic = {}; for (const k in S.birds) pic[S.birds[k]] = home(S, k) ? '*' : k;
+  if (S.gardener) pic[S.gardener] = 'G';
+  return S.level.map.map((row, y) => [...row].map((ch, x) => { const k = [x, y]; if (same(S.heart, k)) return '@'; const p = pic[k]; return p || (/[a-c*]/.test(ch) ? '.' : ch); }).join('')).join('\n') + '\n' + LEGEND;
+}
+
+module.exports = {
+  levels, init, legal, apply, won, over, key, render, score,
+  moveName: m => m,
+  PARAM: { name: 'длина рук R', get: lv => lv.R, set: (lv, v) => ({ ...lv, R: v }) },
+  // Элемент роста «куст держит»: воробей в кусте своей ленты не прыгает (чужой куст не держит); strip убирает его с уровня.
+  ELEMENTS: [{ name: 'куст держит', strip: lv => ({ ...lv, growth: [] }) }],
+};
+window.__FLURRY_SKEL = module.exports;
+window.__FLURRY_SKEL_IN = { DIRS, STAY, at, open, same, has, home, held, corner, jumped, boxed };   // внутренние имена скелета — для экрана и журнала, без пересказа правил
+})();
+
+// ---------- 2. Дополнительные уровни: mechanics/flurry-pull/levels.js дословно (module.exports → window.__FLURRY_EXTRA) ----------
+(function () { const module = { exports: {} };
+// Дополнительные уровни «Подтянуть переполох» (этап 6) — сверх трёх из skeleton.js; тот же вид данных, та же логика.
+// Карта: # изгородь, . лужайка, a b воробьи, A B кусты их лент, G садовница, * старт сердца; R — длина рук.
+// Проверяет ведущий: node pipeline2/tools/skeleton_check.js flurry-pull --levels mechanics/flurry-pull/levels.js → levels.json.
+// Числа уровней — в levels.json; в spec.md эти уровни перечислены идеями. По одной новой идее на уровень.
+module.exports = [
+  // 4. «Куст в углу»: оба куста в углах сада. К последнему прыжку сердце подходит не диагонально (его нет),
+  //    а по краю: воробья гонят вдоль изгороди, и с края сада он шагает в угол. Угол со своим кустом — не провал.
+  { id: 'куст в углу', R: 1,
+    map: ['#######', '#A....#', '#.....#', '#..a.b#', '#.*...#', '#....B#', '#######'] },
+
+  // 5. «Тупик»: над воробьём a — тупик, под ним его куст. Сердце стоит ниже a: подтолкнуть «вверх» — воробей
+  //    уйдёт в тупик и застрянет (второй толчок — провал). Сердце обходит сад и встаёт у самого края тупика:
+  //    сердцу тупик не страшен, страшен он воробью.
+  { id: 'тупик', R: 1, growth: ['куст держит'],
+    map: ['########', '###.#..#', '#......#', '#..a...#', '#..A..b#', '#..*..B#', '########'] },
+
+  // 6. «Насквозь»: путь воробья a к его кусту лежит через чужой куст B. Чужой куст не держит: a пролетает его
+  //    насквозь («в кустах» не растёт). Сажать b в B раньше a нельзя — запертый в своём кусте b перегородит дорогу.
+  { id: 'насквозь', R: 1, growth: ['куст держит'],
+    map: ['#########', '#.......#', '#...A...#', '#...B.b.#', '#...a...#', '#...*...#', '#########'] },
+
+  // 7. «Куст на месте сердца»: куст B спрятан в нише, толкнуть b вверх можно только стоя на клетке куста A.
+  //    Сначала b, пока клетка A свободна; посадишь a первым — сердцу негде встать, отматывай.
+  { id: 'куст на месте сердца', R: 1, growth: ['куст держит'],
+    map: ['#######', '#..#B##', '#.....#', '#..ab.#', '#...A.#', '#..*..#', '#######'] },
+
+  // 8. «Не по её ряду»: без «куст держит» устроенная птица пугается наравне с остальными. Куст A — на краю,
+  //    но не в углу: сердце, прошедшее по её ряду, выгонит её из куста. Оба куста берут снизу, ряд не трогают.
+  { id: 'не по её ряду', R: 2,
+    map: ['#########', '#..A...B#', '#.......#', '#..a..b.#', '#.......#', '#...*...#', '#########'] },
+
+  // 9. «Паровозик»: садовница и воробей a стоят в ряд, между ними не встать. Сердце подходит с той стороны,
+  //    где садовница: дальний (воробей) прыгает первым, ближняя — в освободившуюся клетку. Воробья привозят в куст,
+  //    садовница остаётся у куста. Дальше — воробей b вдоль стены в дальний угол.
+  { id: 'паровозик', R: 2, growth: ['куст держит'],
+    map: ['#######', '#AaG.*#', '#.....#', '#.....#', '#.b...#', '#....B#', '#######'] },
+
+  // 10. «Длинные руки»: R = 3 — целая улица. Сердце, встав на пустой ряд между двумя воробьями, толкает обоих
+  //     разом; шаг на месте гонит воробья на две-три клетки. Решает, где стоять, а не куда идти.
+  { id: 'длинные руки', R: 3, growth: ['куст держит'],
+    map: ['#########', '#A.....B#', '#.......#', '#.......#', '#..a.b..#', '#...*...#', '#########'] },
+];
+window.__FLURRY_EXTRA = module.exports;
+})();
+
+// ---------- 3. Игра: обёртка хука window.FLURRY (логика без экрана) + экран на canvas ----------
+(function () {
+'use strict';
+const SKEL = window.__FLURRY_SKEL, EXTRA = window.__FLURRY_EXTRA, IN = window.__FLURRY_SKEL_IN;
+const { init, legal, apply, won, over, key, moveName, score } = SKEL;
+const { STAY, DIRS, at, open, same, home, held, corner, boxed } = IN;
+const LEVELS = [...SKEL.levels, ...EXTRA];                 // 1–3 — из skeleton.js, 4–10 — из levels.js, по порядку
+const REPORT = [
+  {"id": "с дальней стороны", "par": 4, "plan": ["вправо", "вверх", "вверх", "на месте"], "intro": true},
+  {"id": "садовница на дорожке", "par": 10, "plan": ["вверх", "вверх", "влево", "вверх", "вниз", "вправо", "вправо", "вверх", "вправо", "на месте"], "intro": false},
+  {"id": "по порядку", "par": 12, "plan": ["вправо", "вправо", "вниз", "вправо", "влево", "вверх", "вверх", "вправо", "вниз", "вниз", "вправо", "на месте"], "intro": false},
+  {"id": "куст в углу", "par": 11, "plan": ["вправо", "вверх", "вправо", "вверх", "вправо", "вниз", "влево", "вверх", "вверх", "влево", "на месте"], "intro": false},
+  {"id": "тупик", "par": 10, "plan": ["вправо", "вправо", "вверх", "вверх", "вправо", "влево", "вверх", "влево", "влево", "на месте"], "intro": false},
+  {"id": "насквозь", "par": 9, "plan": ["вверх", "вправо", "вниз", "вправо", "вправо", "вверх", "вверх", "влево", "на месте"], "intro": false},
+  {"id": "куст на месте сердца", "par": 11, "plan": ["вправо", "вверх", "вверх", "вверх", "влево", "влево", "влево", "вниз", "вниз", "вправо", "на месте"], "intro": false},
+  {"id": "не по её ряду", "par": 10, "plan": ["влево", "вверх", "вправо", "вправо", "вверх", "вправо", "вниз", "вправо", "на месте", "на месте"], "intro": false},
+  {"id": "паровозик", "par": 11, "plan": ["влево", "влево", "вниз", "влево", "влево", "вниз", "вниз", "вниз", "на месте", "вправо", "на месте"], "intro": false},
+  {"id": "длинные руки", "par": 12, "plan": ["влево", "на месте", "на месте", "вправо", "вправо", "вверх", "вверх", "влево", "вверх", "вверх", "на месте", "на месте"], "intro": false}
+];                             // par и планы ботов: skeleton.json + levels.json, в порядке LEVELS
+const has = (lv, g) => Array.isArray(lv.growth) && lv.growth.includes(g);
+
+// ===== Состояние партии: история состояний от начального до текущего; скелет состояния не меняет, а возвращает новое =====
+const G = { lv: 0, hist: [], moves: [], preview: null, prev: null, animStart: 0 };   // moves[i] — ход, которым получено hist[i]; prev — состояние до последнего хода (для анимации такта)
+const cur = () => G.hist[G.hist.length - 1];
+let onChange = null, dirty = true;
+const changed = () => { dirty = true; if (onChange) onChange(); };
+let hitMap = { moves: {}, btns: [] }, toPage = null, redrawNow = null;
+
+// Нажатие на клетку → ход скелета (правило хода из спеки): сердце — «на месте»; иначе дальняя ось, при равенстве — горизонталь;
+// куда сердце после прыжков шагнуть не сможет — «на месте». Изгородь не нажимается (это не клетка сада).
+function moveFor(S, cell) {
+  if (!open(S.level, cell[0], cell[1])) return null;
+  const dx = cell[0] - S.heart[0], dy = cell[1] - S.heart[1];
+  if (!dx && !dy) return STAY;
+  const dir = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'вправо' : 'влево') : (dy > 0 ? 'вниз' : 'вверх');
+  return legal(S).includes(dir) ? dir : STAY;
+}
+const equidistant = (S, cell) => Math.abs(cell[0] - S.heart[0]) === Math.abs(cell[1] - S.heart[1]);
+// Клетка, куда шагнёт сердце после прыжков (null — останется на месте); для экрана и подсветки «на следующий ход»
+function stepCell(S, move) { if (!legal(S).includes(move)) return null; const N = apply(S, move); return same(N.heart, S.heart) ? null : N.heart; }
+// Представительная клетка хода для тестов: ближайшая к сердцу клетка лужайки, нажатие на которую даёт этот ход
+function cellFor(S, move) {
+  if (!legal(S).includes(move)) return null;
+  if (move === STAY) return S.heart.slice();
+  const [hx, hy] = S.heart, W = S.level.map[0].length, H = S.level.map.length, cands = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const dx = x - hx, dy = y - hy; if (!dx && !dy) continue;
+    cands.push({ x, y, r: Math.max(Math.abs(dx), Math.abs(dy)), o: Math.abs(dx) === Math.abs(dy) ? 1 : 0 });   // сперва клетки по оси, потом диагональные
+  }
+  cands.sort((a, b) => a.r - b.r || a.o - b.o);
+  for (const c of cands) if (moveFor(S, [c.x, c.y]) === move) return [c.x, c.y];
+  return null;
+}
+// Провал: какой именно — воробей в углу (какой) или сердце заперто; могут быть оба
+function failKinds(S) {
+  const kinds = [], who = [];
+  if (!S.dead) return { kinds, who };
+  for (const k in S.birds) if (!home(S, k) && corner(S.level, ...S.birds[k])) { kinds.push('воробей в углу'); who.push(k); }
+  if (boxed(S)) kinds.push('сердце заперто');
+  return { kinds, who };
+}
+
+// ===== Журнал плейтеста: по каждому уровню время до первой победы, ходы, отмены (после какого хода), рестарты, провалы (какой), нажатия =====
+const JKEY = 'flurry_journal_v1';
+const J = {
+  started: Date.now(), cur: -1, segStart: 0, levels: {},
+  rec(i) { return this.levels[i] || (this.levels[i] = { loads: 0, activeMs: 0, moves: 0, stays: 0, undos: [], restarts: 0, fails: [], diagTaps: 0, stayTaps: 0, wins: 0, firstWinMs: null, firstWinMoves: null, hints: 0 }); },
+  openLevel(i) { this.closeSegment(); this.cur = i; this.segStart = Date.now(); this.rec(i).loads++; },
+  resume() { this.closeSegment(); if (G.hist.length) { this.cur = G.lv; this.segStart = Date.now(); } },
+  closeSegment() { if (this.cur >= 0) { this.rec(this.cur).activeMs += Date.now() - this.segStart; this.cur = -1; } },
+  activeMs(i) { return this.rec(i).activeMs + (this.cur === i ? Date.now() - this.segStart : 0); },
+  note(i, k, v) { this.rec(i)[k] += (v === undefined ? 1 : v); },
+  noteTap(cell, mv) { const S = cur(), r = this.rec(G.lv); if (equidistant(S, cell)) r.diagTaps++; if (mv === STAY && !same(cell, S.heart)) r.stayTaps++; },
+  noteMove(mv) { const r = this.rec(G.lv); r.moves++; if (mv === STAY) r.stays++; },
+  noteFail(N, mv) { const f = failKinds(N); this.rec(G.lv).fails.push({ t: G.hist.length - 1, move: mv, kinds: f.kinds, who: f.who }); },   // t — номер проигрышного хода
+  noteWin() { const r = this.rec(G.lv); r.wins++; if (r.firstWinMs === null) { r.firstWinMs = this.activeMs(G.lv); r.firstWinMoves = r.moves; } },
+};
+function saveJ() { try { localStorage.setItem(JKEY, JSON.stringify({ started: J.started, levels: J.levels })); } catch (e) { /* приватный режим: играем без сохранения */ } }
+function restoreJ() { try { const d = JSON.parse(localStorage.getItem(JKEY) || 'null'); if (d && d.levels && typeof d.levels === 'object') { J.started = d.started || J.started; J.levels = d.levels; } } catch (e) { /* повреждён — начинаем новый */ } }
+const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
+const fmtDate = ts => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const sec = ms => Math.round(ms / 1000);
+const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return (a === 1 && b !== 11) ? one : (a >= 2 && a <= 4 && (b < 12 || b > 14)) ? few : many; };
+function listUndo(r) {
+  if (!r.undos.length) return '';
+  const byT = {}; let afterDead = 0, afterStep = 0, afterStay = 0;
+  r.undos.forEach(u => { byT[u.t] = (byT[u.t] || 0) + 1; if (u.dead) afterDead++; if (u.move === STAY) afterStay++; else afterStep++; });
+  const hist = Object.keys(byT).sort((a, b) => a - b).map(t => `№${t} — ${byT[t]}`).join(', ');
+  return ` (после какого хода: ${hist}; после шага сердца — ${afterStep}, после «на месте» — ${afterStay}; из них после провала — ${afterDead})`;
+}
+function listFail(r) {                                        // вид провала — итогами по каждому, подробно — только первые 12
+  if (!r.fails.length) return '';
+  const byKind = {}; r.fails.forEach(f => f.kinds.forEach(k => { byKind[k] = (byKind[k] || 0) + 1; }));
+  const kinds = Object.keys(byKind).map(k => `${k} — ${byKind[k]}`).join(', '), n = Math.min(12, r.fails.length);
+  const first = r.fails.slice(0, n).map(f => `${f.kinds.join(' + ')}${f.who.length ? ` (${f.who.join(', ')})` : ''}, после хода ${f.t} «${f.move}»`).join('; ');
+  return ` (по видам: ${kinds}; первые ${n} из ${r.fails.length}: ${first})`;
+}
+function journalText() {
+  const out = [`Журнал плейтеста · Подтянуть переполох · начат ${fmtDate(J.started)}`];
+  let wins = 0;
+  LEVELS.forEach((lv, i) => {
+    const r = J.levels[i]; if (!r) return; if (r.firstWinMs !== null) wins++;
+    const time = r.firstWinMs !== null ? `первая победа за ${sec(r.firstWinMs)} с (${r.firstWinMoves} ${plural(r.firstWinMoves, 'ход', 'хода', 'ходов')})` : `победы нет · в уровне ${sec(J.activeMs(i))} с`;
+    out.push(`Уровень ${i + 1} «${lv.id}»${lv.intro ? ' (вводный)' : ''}, R = ${lv.R}${has(lv, 'куст держит') ? ', куст держит' : ''}: ${time} · ходы ${r.moves} (на месте ${r.stays}) · отмены ${r.undos.length}${listUndo(r)} · рестарты ${r.restarts} · провалы ${r.fails.length}${listFail(r)} · нажатий на равноудалённые клетки ${r.diagTaps} · нажатий «на месте» не по сердцу ${r.stayTaps} · подсказки ${r.hints} (в игре нет)`);
+  });
+  out.push(`Итого: побед в ${wins} из ${LEVELS.length} уровней`);
+  return out.join('\n');
+}
+
+// ===== Хук: те же методы, что в «Критериях приёмки (боты)» спеки, плюс тестовые names / cellXY / btnXY / plan =====
+function refresh() { if (dirty && redrawNow) redrawNow(); }
+function state() {
+  const S = cur(), birds = {};
+  for (const k in S.birds) birds[k] = { cell: S.birds[k].slice(), home: home(S, k), held: held(S, k) };
+  return { level: G.lv + 1, id: S.level.id, intro: !!S.level.intro, R: S.level.R, growth: (S.level.growth || []).slice(),
+    heart: S.heart.slice(), birds, gardener: S.gardener ? S.gardener.slice() : null, bushes: JSON.parse(JSON.stringify(S.bush)),
+    inBushes: score(S), total: Object.keys(S.birds).length, won: S.won, dead: S.dead, over: S.won || S.dead,
+    t: G.hist.length - 1, moves: legal(S).slice() };
+}
+function load(n) {
+  const i = Math.min(Math.max(1, n | 0), LEVELS.length) - 1;
+  J.openLevel(i); G.lv = i; G.hist = [init(LEVELS[i])]; G.moves = [null]; G.preview = null; G.prev = null;
+  saveJ(); changed(); return state();
+}
+function step(move) {
+  const S = cur(); if (!legal(S).includes(move)) return null;   // ход допустим только из legal(); после победы и провала legal пуст
+  const N = apply(S, move);
+  G.hist.push(N); G.moves.push(move); G.prev = S; G.animStart = Date.now(); G.preview = null;
+  J.noteMove(move); if (N.dead) J.noteFail(N, move); if (N.won) J.noteWin(N);
+  saveJ(); changed(); return state();
+}
+function back(count) {                                        // на ход назад: отменой или после провала — одно и то же
+  if (G.hist.length < 2) return false;
+  const top = cur(), mv = G.moves[G.moves.length - 1];
+  G.hist.pop(); G.moves.pop(); G.prev = null; G.preview = null;
+  if (count) J.rec(G.lv).undos.push({ t: G.hist.length, move: mv, dead: !!top.dead });
+  saveJ(); changed(); return true;
+}
+const undo = () => { back(true); return state(); };
+const restart = () => { J.note(G.lv, 'restarts'); return load(G.lv + 1); };
+const legalNow = () => legal(cur()).slice();
+const names = () => legal(cur()).map(m => ({ move: m, name: moveName(m) }));
+const plan = () => (REPORT[G.lv] ? REPORT[G.lv].plan.slice() : []);
+const FLURRY = window.FLURRY = {
+  load, state, legal: legalNow, step, undo, restart, names, plan,
+  journal: journalText,
+  // Пиксели страницы: клетка хода — клетка лужайки, тап по которой делает этот ход (для «на месте» — клетка сердца)
+  cellXY: move => { refresh(); const t = hitMap.moves[move]; return t && toPage ? toPage(t) : null; },
+  btnXY: label => { refresh(); const b = hitMap.btns.find(q => q.label === label); return b && toPage ? toPage(b) : null; },
+  // Клетка → ход тем же правилом, каким ходит экран (только для тестов)
+  moveForCell: cell => moveFor(cur(), cell),
+  levels: LEVELS.length,
+};
+
+if (typeof localStorage !== 'undefined') restoreJ();
+load(1);                                                     // старт — уровень 1
+if (typeof document === 'undefined') return;                 // Node: только логика и хук
+
+// ===================================================================================================================
+// Экран: canvas, спрайты (лист внутри файла, сетка 128×128), виртуальная сетка 390×800, равномерное масштабирование под экран
+// ===================================================================================================================
+const cv = document.getElementById('game'), ctx = cv.getContext('2d');
+const SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif", SERIF = "Georgia, 'Times New Roman', serif";
+const PAL = { bg: '#f6f3ec', paper: '#fbfaf6', ink: '#3d4a3f', muted: '#7a867d', line: '#d5dccf', lawn: '#e9efdc', lawn2: '#e2ebd2', dead: '#d6e1c3',
+  arm: 'rgba(255,214,120,.36)', armLine: 'rgba(214,160,60,.5)', amber: '#c47a2a', amberPale: '#f9ead3', step: '#5a7a8c', stepPale: 'rgba(90,122,140,.22)',
+  hover: '#eef1ea', white: '#ffffff', btnOff: '#f1f2ec', btnOffLine: '#d9ddd2', ribbon: { a: '#d9705f', b: '#7b6fb1', c: '#4d9a9a' } };
+
+// ---------- Лист спрайтов ----------
+// Подтянуть переполох · лист спрайтов · 512×640 px · 4×5 cells of 128×128 px.
+// Coordinates: top-left origin; rectangles include transparent padding; no baked-in text/numbers.
+// heart            x=  0 y=  0 w=128 h=128   сердечко-облачко (лицо с открытыми глазами)
+// bird-a/b/c       x=128 y=  0 w=128 h=128   воробей с лентой a/b/c (x=128, 256, 384)
+// bird-home-a/b/c  x=  0 y=128 w=128 h=128   воробей дома: глаза закрыты, сидит в кусте (x=0, 128, 256)
+// bush-a/b/c       x=384 y=128 ...           куст с повязкой ленты a/b/c (x=384 y=128; x=0 y=256; x=128 y=256)
+// gardener         x=256 y=256 w=128 h=128   садовница
+// hedge            x=384 y=256 w=128 h=128   изгородь (блок)
+// tuft             x=  0 y=384 w=128 h=128   пучок травы (декор лужайки)
+// warn             x=128 y=384 w=128 h=128   значок «отмените»
+// win              x=256 y=384 w=128 h=128   сердечко-облачко с сиянием (победа)
+// Ribbons: colors a=#d9705f (терракота), b=#7b6fb1 (лаванда), c=#4d9a9a (бирюза); bird-home-* drawn lifted 0.12 cell over its bush.
+const RIB = PAL.ribbon, RIBK = Object.keys(RIB);
+const SHEET = (function () {
+  const cloud = (dy, face) => `<g stroke="#d9b8b0" stroke-width="3" fill="#fffaf6"><circle cx="38" cy="${80 + dy}" r="22"/><circle cx="90" cy="${80 + dy}" r="22"/><circle cx="50" cy="${56 + dy}" r="20"/><circle cx="78" cy="${56 + dy}" r="20"/><circle cx="64" cy="${76 + dy}" r="28"/></g>` +
+    `<g fill="#fffaf6"><circle cx="38" cy="${80 + dy}" r="20.5"/><circle cx="90" cy="${80 + dy}" r="20.5"/><circle cx="50" cy="${56 + dy}" r="18.5"/><circle cx="78" cy="${56 + dy}" r="18.5"/><circle cx="64" cy="${76 + dy}" r="26.5"/></g>` +
+    `<g fill="#f6e4de"><circle cx="34" cy="${68 + dy}" r="2"/><circle cx="92" cy="${66 + dy}" r="2"/><circle cx="64" cy="${48 + dy}" r="2"/></g>` +
+    (face === 'home'
+      ? `<path d="M46 ${72 + dy}q4 4 8 0M74 ${72 + dy}q4 4 8 0" fill="none" stroke="#3d4a3f" stroke-width="2.5" stroke-linecap="round"/>`
+      : `<circle cx="50" cy="${72 + dy}" r="3.5" fill="#3d4a3f"/><circle cx="78" cy="${72 + dy}" r="3.5" fill="#3d4a3f"/><circle cx="51.3" cy="${70.7 + dy}" r="1.1" fill="#fff"/><circle cx="79.3" cy="${70.7 + dy}" r="1.1" fill="#fff"/>`) +
+    `<circle cx="42" cy="${82 + dy}" r="5" fill="#f3c9c2" opacity=".85"/><circle cx="86" cy="${82 + dy}" r="5" fill="#f3c9c2" opacity=".85"/><path d="M58 ${84 + dy}q6 5 12 0" fill="none" stroke="#c98b80" stroke-width="2" stroke-linecap="round"/>` +
+    `<path d="M64 ${34 + dy}c-5-7-13-3-12 3 1 6 12 10 12 10s11-4 12-10c1-6-7-10-12-3z" fill="#eeb0a6"/>` +
+    `<ellipse cx="64" cy="${112 + dy}" rx="30" ry="5" fill="#3d4a3f" opacity=".12"/>`;
+  const bird = (c, home) => `<ellipse cx="64" cy="112" rx="24" ry="4" fill="#3d4a3f" opacity=".14"/>` +
+    `<path d="M92 70 116 58 114 72 98 82z" fill="#6b4f3a"/><ellipse cx="64" cy="80" rx="30" ry="24" fill="#b88a5c"/>` +
+    `<ellipse cx="78" cy="78" rx="17" ry="11" fill="#8d6a46" transform="rotate(-18 78 78)"/><ellipse cx="54" cy="88" rx="15" ry="12" fill="#e8d3b4"/>` +
+    `<circle cx="42" cy="56" r="18" fill="#6b4f3a"/><circle cx="34" cy="62" r="6" fill="#e8d3b4"/><path d="M26 56 12 61 26 65z" fill="#e0a53c"/>` +
+    (home ? `<path d="M34 53q4 4 8 0" fill="none" stroke="#2a2420" stroke-width="2.5" stroke-linecap="round"/><circle cx="36" cy="60" r="4" fill="#f3c9c2" opacity=".9"/>`
+          : `<circle cx="38" cy="52" r="3.2" fill="#2a2420"/><circle cx="39.2" cy="50.8" r="1" fill="#fff"/>`) +
+    `<path d="M27 70q14 9 28 1" fill="none" stroke="${c}" stroke-width="5.5" stroke-linecap="round"/>` +                 // лента-ошейник
+    `<path d="M56 102v9M72 102v9" stroke="#e0a53c" stroke-width="3" stroke-linecap="round"/>` +
+    `<path d="M72 106l18 7-18 8z" fill="${c}"/><path d="M72 106l3 16" stroke="${c}" stroke-width="3.5" stroke-linecap="round"/><circle cx="72" cy="106" r="2.5" fill="${c}"/>`;   // лента на лапке
+  const bush = (c) => `<ellipse cx="64" cy="110" rx="38" ry="6" fill="#3d4a3f" opacity=".12"/><circle cx="36" cy="86" r="24" fill="#7fa26a"/><circle cx="92" cy="86" r="24" fill="#7fa26a"/>` +
+    `<circle cx="50" cy="64" r="20" fill="#86a870"/><circle cx="78" cy="64" r="20" fill="#86a870"/><circle cx="64" cy="78" r="30" fill="#7fa26a"/>` +
+    `<g fill="#a9c48f"><circle cx="42" cy="66" r="3"/><circle cx="86" cy="70" r="3"/><circle cx="64" cy="50" r="3"/><circle cx="28" cy="84" r="2.5"/><circle cx="100" cy="88" r="2.5"/></g>` +
+    `<path d="M40 94q24 12 48 0" stroke="#6b8f56" stroke-width="2" fill="none" opacity=".6"/>` +
+    `<rect x="16" y="98" width="96" height="12" rx="5" fill="${c}"/>` +  // повязка
+    `<path d="M64 104 52 95v18zM64 104l12-9v18z" fill="${c}"/><circle cx="64" cy="104" r="4" fill="#fffaf6"/><circle cx="64" cy="104" r="2" fill="${c}"/>`;
+  const gardener = `<ellipse cx="64" cy="114" rx="26" ry="5" fill="#3d4a3f" opacity=".14"/><path d="M46 70 82 70 94 112 30 112z" fill="#9fb7c9"/><path d="M54 74 74 74 80 112 48 112z" fill="#f4efe6"/>` +
+    `<ellipse cx="36" cy="86" rx="7" ry="10" fill="#9fb7c9"/><ellipse cx="92" cy="86" rx="7" ry="10" fill="#9fb7c9"/><circle cx="36" cy="96" r="5" fill="#e9c3a8"/><circle cx="92" cy="96" r="5" fill="#e9c3a8"/>` +
+    `<circle cx="64" cy="56" r="14" fill="#e9c3a8"/><circle cx="59" cy="55" r="2" fill="#3d4a3f"/><circle cx="69" cy="55" r="2" fill="#3d4a3f"/><path d="M60 62q4 3 8 0" stroke="#c98b80" stroke-width="2" fill="none"/>` +
+    `<path d="M48 42q16-24 32 0z" fill="#e9d49a"/><ellipse cx="64" cy="42" rx="30" ry="9" fill="#e2c98a"/><path d="M48 41h32" stroke="#c47a2a" stroke-width="3"/>`;
+  const hedge = `<rect width="128" height="128" fill="#6b8a58"/><rect x="2" y="2" width="124" height="124" fill="none" stroke="#5a7549" stroke-width="4"/>` +
+    `<g fill="#7c9b67"><circle cx="24" cy="24" r="9"/><circle cx="104" cy="26" r="8"/><circle cx="58" cy="60" r="8"/><circle cx="30" cy="104" r="11"/><circle cx="108" cy="104" r="9"/></g>` +
+    `<g fill="#78966a"><circle cx="64" cy="20" r="11"/><circle cx="20" cy="64" r="10"/><circle cx="100" cy="62" r="12"/><circle cx="70" cy="106" r="8"/></g>` +
+    `<g fill="#8fb07a"><circle cx="40" cy="40" r="2"/><circle cx="84" cy="36" r="2"/><circle cx="56" cy="86" r="2"/><circle cx="90" cy="90" r="2"/><circle cx="16" cy="86" r="2"/><circle cx="112" cy="52" r="2"/></g>`;
+  const tuft = `<path d="M30 104q4-30-6-44M46 104q2-34 14-46M62 104q-2-28 10-38" stroke="#a9c48f" stroke-width="4" fill="none" stroke-linecap="round"/>`;
+  const warn = `<circle cx="64" cy="64" r="44" fill="#f9ead3" stroke="#c47a2a" stroke-width="4"/><path d="M88 68a26 26 0 1 0-8-30" fill="none" stroke="#c47a2a" stroke-width="7" stroke-linecap="round"/><path d="M70 26l14 12-16 10" fill="none" stroke="#c47a2a" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>`;
+  const win = `<g stroke="#e9c98a" stroke-width="4" stroke-linecap="round"><path d="M64 6v12M18 20l8 8M110 20l-8 8M6 64h12M110 64h12"/></g>` + cloud(8, 'home');
+  const defs = [], uses = [], pos = {}; let col = 0, row = 0;
+  const put = (name, body) => { pos[name] = [col * 128, row * 128]; defs.push(`<symbol id="s-${name}" viewBox="0 0 128 128">${body}</symbol>`); uses.push(`<use xlink:href="#s-${name}" x="${col * 128}" y="${row * 128}" width="128" height="128"/>`); if (++col === 4) { col = 0; row++; } };
+  put('heart', cloud(0, ''));
+  RIBK.forEach(k => put('bird-' + k, bird(RIB[k], false)));
+  RIBK.forEach(k => put('bird-home-' + k, bird(RIB[k], true)));
+  RIBK.forEach(k => put('bush-' + k, bush(RIB[k])));
+  put('gardener', gardener); put('hedge', hedge); put('tuft', tuft); put('warn', warn); put('win', win);
+  const rows = row + (col ? 1 : 0), K = 2;                                     // лист в 2× для чёткости
+  return { pos, svg: `<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${512 * K}" height="${rows * 128 * K}" viewBox="0 0 ${512} ${rows * 128}"><title>Подтянуть переполох — лист спрайтов</title><defs>${defs.join('')}</defs>${uses.join('')}</svg>`, k: K };
+})();
+const SPR = SHEET.pos;
+const atlas = { img: null };
+(function loadAtlas() { try { const img = new Image(); img.onload = () => { atlas.img = img; schedule(); }; img.onerror = () => { atlas.img = null; schedule(); }; img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(SHEET.svg); } catch (e) { atlas.img = null; } })();
+function spr(name, x, y, w, h) {
+  const s = SPR[name]; if (!s) return;
+  if (atlas.img) { const k = SHEET.k; ctx.drawImage(atlas.img, s[0] * k, s[1] * k, 128 * k, 128 * k, x, y, w, h); return; }
+  const c = name.startsWith('hedge') ? '#6b8a58' : name === 'heart' || name === 'win' ? '#fffaf6' : name.startsWith('bird') ? '#b88a5c' : name.startsWith('bush') ? '#7fa26a' : name === 'gardener' ? '#9fb7c9' : null;
+  if (c) { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x + w / 2, y + h / 2, w * 0.4, 0, 7); ctx.fill(); }   // пока лист не загрузился
+}
+
+// ---------- Примитивы ----------
+function rr(x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function txt(s, x, y, o) {
+  o = o || {}; ctx.save(); ctx.font = `${o.weight || 400} ${o.size || 12}px ${o.serif ? SERIF : SANS}`; ctx.fillStyle = o.color || PAL.ink; ctx.textAlign = o.align || 'left'; ctx.textBaseline = o.baseline || 'alphabetic';
+  if (o.spacing && 'letterSpacing' in ctx) ctx.letterSpacing = o.spacing + 'px';
+  ctx.fillText(s, x, y); ctx.restore();
+}
+function measure(s, size, weight) { ctx.save(); ctx.font = `${weight || 400} ${size}px ${SANS}`; const w = ctx.measureText(s).width; ctx.restore(); return w; }
+function fit(s, maxW, size, weight) { let z = size; while (z > 8 && measure(s, z, weight) > maxW) z -= 0.5; return z; }
+function hit(t) { hits.push(t); }
+const hoverOn = id => G.hover === id, pressOn = id => !!down && down.id === id;
+const isBushCell = (S, p) => Object.values(S.bush).some(q => same(q, p));
+const deadEnd = (lv, x, y) => Object.values(DIRS).filter(([dx, dy]) => !open(lv, x + dx, y + dy)).length === 3;
+
+// ---------- Раскладка виртуального экрана ----------
+const VW = 390, VH = 800, T_TICK = 360, T_JUMP = 180;
+let W = 0, H = 0, DPR = 1, SC = 1, OX = 0, OY = 0, hits = [], down = null, raf = 0, lastDraw = 0;
+const BTNS = [{ id: 'undo', label: 'Отменить' }, { id: 'restart', label: 'Заново' }, { id: 'next', label: 'Дальше' }, { id: 'journal', label: 'Скопировать журнал' }];   // первые две — в HUD (спека: «кнопки «Отменить» и «Заново»), остальные — внизу
+function layout(S) {
+  const rows = S.level.map.length, cols = S.level.map[0].length, pad = 12, hudH = 122, btnH = 46;
+  const btnTop = VH - 10 - btnH, availW = VW - 2 * pad, availH = btnTop - 18 - (hudH + 10) - 26;
+  const cs = Math.min(availW / cols, availH / rows, 60), bw = cs * cols, bh = cs * rows;
+  const L = { rows, cols, cs, bx: (VW - bw) / 2, by: hudH + 10 + Math.max(0, (availH - bh) / 2), bw, bh, hud: { x: pad, y: 12, w: availW, h: hudH }, hub: [], btns: [] };
+  L.statusY = L.by + bh + 20;
+  const hw = 118, hh = 40, w2 = (availW - 8) / 2;
+  BTNS.forEach((b, i) => i < 2 ? L.hub.push({ ...b, x: pad + i * (hw + 8), y: L.hud.y + 68, w: hw, h: hh }) : L.btns.push({ ...b, x: pad + (i - 2) * (w2 + 8), y: btnTop, w: w2, h: btnH }));
+  return L;
+}
+const btnEnabled = (b, S) => b.id === 'next' ? S.won && G.lv < LEVELS.length - 1 : b.id === 'undo' ? G.hist.length > 1 : true;
+const btnAction = b => b.id === 'undo' ? FLURRY.undo() : b.id === 'restart' ? FLURRY.restart() : b.id === 'next' ? FLURRY.load(G.lv + 2) : showJournal(true);
+
+// ---------- Кадр ----------
+toPage = r => { const b = cv.getBoundingClientRect(); return [Math.round(b.left + OX + r.cx * SC), Math.round(b.top + OY + r.cy * SC)]; };
+redrawNow = () => { dirty = false; draw(); };
+const ease = f => 1 - (1 - f) * (1 - f), lerp = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+function draw() {
+  const S = cur(), L = layout(S), now = Date.now();
+  if (G.prev && now - G.animStart >= T_TICK) G.prev = null;
+  hits = []; dirty = false; lastDraw = now;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.fillStyle = PAL.bg; ctx.fillRect(0, 0, W, H);
+  ctx.translate(OX, OY); ctx.scale(SC, SC); ctx.fillStyle = PAL.paper; ctx.fillRect(0, 0, VW, VH);
+  drawHud(L, S, now); drawBoard(L, S, now); drawButtons(L, S, now);
+  if (S.won) { drawWin(L, S); hits = hits.filter(t => t.kind === 'ovbtn'); }
+  hitMap = { moves: {}, btns: [] }; hits.forEach(t => { if (t.move) hitMap.moves[t.move] = t; if (t.label) hitMap.btns.push(t); });
+}
+function schedule() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); }
+function loop() { if (Date.now() - lastDraw >= 32 && !raf) draw(); requestAnimationFrame(loop); }   // сердце покачивается, «отмените» пульсирует — спокойные 30 кадров/с
+
+function drawHud(L, S, now) {
+  const h = L.hud, N = Object.keys(S.birds).length;
+  txt('В КУСТАХ', h.x, h.y + 16, { size: 10, color: PAL.muted, spacing: 1.2 });
+  txt(`${score(S)} из ${N}`, h.x, h.y + 44, { size: 24, serif: true });
+  let ix = h.x + measure(`${score(S)} из ${N}`, 24) + 14;
+  for (const k in S.birds) { spr((home(S, k) ? 'bird-home-' : 'bird-') + k, ix, h.y + 16, 30, 30); ix += 26; }
+  txt('УРОВЕНЬ', h.x + h.w, h.y + 16, { size: 10, color: PAL.muted, spacing: 1.2, align: 'right' });
+  txt(`${G.lv + 1} из ${LEVELS.length}`, h.x + h.w, h.y + 44, { size: 24, serif: true, align: 'right' });
+  L.hub.forEach(b => drawBtn(b, S, now));                                                  // «Отменить» и «Заново» — в HUD
+  line(h.x, h.y + h.h, h.x + h.w, h.y + h.h, PAL.line);
+}
+function line(x1, y1, x2, y2, color, lw) { ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = lw || 1; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.restore(); }
+
+function drawBoard(L, S, now) {
+  const { cs, bx, by } = L, lv = S.level, [hx, hy] = S.heart, R = lv.R, lg = legal(S);
+  const inArm = (x, y) => x === hx && y !== hy && Math.abs(y - hy) <= R || y === hy && x !== hx && Math.abs(x - hx) <= R;
+  const rep = {}; lg.forEach(m => { const c = cellFor(S, m); if (c) rep[c[0] + ',' + c[1]] = m; });
+  const pv = G.preview && !S.won && !S.dead ? moveFor(S, G.preview) : null, sc = pv ? stepCell(S, pv) : null;
+  rr(bx - 5, by - 5, L.bw + 10, L.bh + 10, 12); ctx.fillStyle = 'rgba(61,74,63,.08)'; ctx.fill();
+  // такт: сперва прыжки (0–T_JUMP), потом шаг сердца; до и после такта всё на своих клетках
+  const t = G.prev ? now - G.animStart : 1e9, pc = p => [bx + p[0] * cs + cs / 2, by + p[1] * cs + cs / 2];
+  const posOf = (curP, oldP) => !oldP || t >= T_TICK ? pc(curP) : pc(lerp(oldP, curP, ease(Math.min(1, t / T_JUMP))));
+  const heartPos = () => !G.prev || t >= T_TICK ? pc(S.heart) : t < T_JUMP ? pc(G.prev.heart) : pc(lerp(G.prev.heart, S.heart, ease((t - T_JUMP) / (T_TICK - T_JUMP))));
+  for (let y = 0; y < L.rows; y++) for (let x = 0; x < L.cols; x++) {
+    const X = bx + x * cs, Y = by + y * cs; if (at(lv, x, y) === '#') { spr('hedge', X, Y, cs, cs); continue; }
+    ctx.fillStyle = (x + y) % 2 ? PAL.lawn2 : PAL.lawn; ctx.fillRect(X, Y, cs, cs);
+    if (deadEnd(lv, x, y)) { ctx.fillStyle = PAL.dead; ctx.fillRect(X, Y, cs, cs); }                                 // тупик: клетка, окружённая с трёх сторон
+    if (inArm(x, y)) { ctx.fillStyle = PAL.arm; ctx.fillRect(X, Y, cs, cs); ctx.strokeStyle = PAL.armLine; ctx.lineWidth = 1; ctx.strokeRect(X + .5, Y + .5, cs - 1, cs - 1); }   // руки сердца — всегда
+    if ((x * 7 + y * 13) % 5 === 1 && !isBushCell(S, [x, y])) spr('tuft', X + cs * .02, Y + cs * .42, cs * .5, cs * .5);
+    if (sc && sc[0] === x && sc[1] === y) { ctx.fillStyle = PAL.stepPale; ctx.fillRect(X, Y, cs, cs); }         // на следующий ход: клетка, куда шагнёт сердце
+    if (G.preview && G.preview[0] === x && G.preview[1] === y) { rr(X + 2, Y + 2, cs - 4, cs - 4, 6); ctx.strokeStyle = PAL.step; ctx.lineWidth = 2; ctx.stroke(); }
+    if (!S.won) hit({ id: 'cell:' + x + ',' + y, kind: 'cell', cell: [x, y], move: rep[x + ',' + y] || null, x: X, y: Y, w: cs, h: cs, cx: X + cs / 2, cy: Y + cs / 2 });
+  }
+  for (let x = 0; x <= L.cols; x++) line(bx + x * cs, by, bx + x * cs, by + L.bh, 'rgba(61,74,63,.08)'); for (let y = 0; y <= L.rows; y++) line(bx, by + y * cs, bx + L.bw, by + y * cs, 'rgba(61,74,63,.08)');
+  for (const k in S.bush) { const [px, py] = pc(S.bush[k]); spr('bush-' + k, px - cs / 2, py - cs / 2, cs, cs); }
+  if (S.gardener) { const P = G.prev ? posOf(S.gardener, G.prev.gardener) : pc(S.gardener); spr('gardener', P[0] - cs / 2, P[1] - cs / 2, cs, cs); }
+  for (const k in S.birds) { const P = G.prev ? posOf(S.birds[k], G.prev.birds[k]) : pc(S.birds[k]), lift = isBushCell(S, S.birds[k]) ? cs * .12 : 0; spr((home(S, k) ? 'bird-home-' : 'bird-') + k, P[0] - cs / 2, P[1] - cs / 2 - lift, cs, cs); }
+  const hp = heartPos(), float = G.prev ? 0 : Math.sin(now / 650) * 1.5;
+  spr('heart', hp[0] - cs * .62, hp[1] - cs * .62 + float, cs * 1.24, cs * 1.24);
+  if (sc) {                                                                              // направление шага сердца
+    const X = bx + sc[0] * cs, Y = by + sc[1] * cs; rr(X + 2, Y + 2, cs - 4, cs - 4, 6); ctx.strokeStyle = PAL.step; ctx.lineWidth = 2.5; ctx.stroke();
+    const ang = Math.atan2(sc[1] - S.heart[1], sc[0] - S.heart[0]), ax = hp[0] + Math.cos(ang) * cs * .78, ay = hp[1] + Math.sin(ang) * cs * .78 + float;
+    ctx.save(); ctx.translate(ax, ay); ctx.rotate(ang); ctx.fillStyle = PAL.step; ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(-4, -6); ctx.lineTo(-1, 0); ctx.lineTo(-4, 6); ctx.closePath(); ctx.fill(); ctx.restore();
+  } else if (pv === STAY) {                                                              // «на месте»
+    const X = bx + S.heart[0] * cs, Y = by + S.heart[1] * cs; rr(X + 3, Y + 3, cs - 6, cs - 6, 8); ctx.strokeStyle = PAL.step; ctx.lineWidth = 2.5; ctx.stroke(); rr(X + 8, Y + 8, cs - 16, cs - 16, 6); ctx.strokeStyle = 'rgba(90,122,140,.5)'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  if (S.dead) drawDanger(L, S, now, hp);
+}
+function drawDanger(L, S, now, hp) {                                                     // воробей в углу и запертое сердце — «отмените»
+  const { cs, bx, by } = L, f = failKinds(S), pulse = .5 + .5 * Math.sin(now / 160);
+  const ring = (px, py) => { ctx.beginPath(); ctx.arc(px, py, cs * (.52 + .05 * pulse), 0, 7); ctx.fillStyle = `rgba(196,122,42,${.18 + .12 * pulse})`; ctx.fill(); ctx.strokeStyle = PAL.amber; ctx.lineWidth = 2.5; ctx.stroke(); spr('warn', px + cs * .18, py - cs * .82, cs * .42, cs * .42); };
+  f.who.forEach(k => ring(bx + S.birds[k][0] * cs + cs / 2, by + S.birds[k][1] * cs + cs / 2));
+  if (f.kinds.includes('сердце заперто')) ring(hp[0], hp[1] - cs * .1);
+  txt('Отмените ход', VW / 2, L.statusY, { size: 13, weight: 600, color: PAL.amber, align: 'center' });
+}
+function drawButtons(L, S, now) { L.btns.forEach(b => drawBtn(b, S, now)); }
+function drawBtn(b, S, now) {
+  const enabled = btnEnabled(b, S), accent = b.id === 'undo' && S.dead, on = hoverOn(b.id) || pressOn(b.id);
+  rr(b.x, b.y, b.w, b.h, 9); ctx.fillStyle = enabled ? (on ? PAL.hover : PAL.white) : PAL.btnOff; ctx.fill();
+  ctx.strokeStyle = accent ? PAL.amber : enabled ? PAL.step : PAL.btnOffLine; ctx.lineWidth = accent ? 2 + pulseW(now) : enabled ? 1.5 : 1; if (!enabled) ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
+  txt(b.label, b.x + b.w / 2, b.y + b.h / 2 + 1, { size: 13, weight: 600, color: enabled ? PAL.ink : PAL.muted, align: 'center', baseline: 'middle' });
+  hit({ id: 'btn:' + b.id, kind: 'btn', label: b.label, x: b.x, y: b.y, w: b.w, h: b.h, cx: b.x + b.w / 2, cy: b.y + b.h / 2, on: () => { if (enabled) btnAction(b); } });
+}
+function pulseW(now) { return 1 + Math.sin(now / 160); }
+function drawWin(L, S) {
+  ctx.fillStyle = 'rgba(61,74,63,.36)'; ctx.fillRect(-OX / SC, -OY / SC, W / SC, H / SC);
+  const bw = 316, bx = (VW - bw) / 2, bh = 250, by = (VH - bh) / 2 - 20, last = G.lv === LEVELS.length - 1, N = Object.keys(S.birds).length;
+  rr(bx, by, bw, bh, 14); ctx.fillStyle = PAL.white; ctx.fill(); ctx.strokeStyle = PAL.line; ctx.lineWidth = 1; ctx.stroke();
+  spr('win', VW / 2 - 40, by + 14, 80, 80);
+  txt(`В кустах ${N} из ${N}`, VW / 2, by + 122, { size: 24, serif: true, align: 'center' });
+  txt('Уровень пройден', VW / 2, by + 146, { size: 13, color: PAL.muted, align: 'center' });
+  const y = by + 172, on = l => hoverOn('ov:' + l) || pressOn('ov:' + l);
+  if (!last) { ovButton(bx + 24, y, bw - 48 - 112, 44, 'Дальше', true, on('Дальше'), () => FLURRY.load(G.lv + 2)); ovButton(bx + bw - 24 - 96, y, 96, 44, 'Заново', false, on('Заново'), () => FLURRY.restart()); }
+  else { txt('Это последний уровень', VW / 2, by + 170, { size: 11, color: PAL.muted, align: 'center' }); ovButton(bx + 24, y + 16, bw - 48, 44, 'Заново', true, on('Заново'), () => FLURRY.restart()); }
+}
+function ovButton(x, y, w, h, label, primary, onH, on) {
+  rr(x, y, w, h, 8); ctx.fillStyle = primary ? (onH ? '#4c5a4e' : PAL.ink) : (onH ? PAL.hover : PAL.white); ctx.fill(); ctx.strokeStyle = primary ? PAL.ink : PAL.step; ctx.lineWidth = 1.5; ctx.stroke();
+  txt(label, x + w / 2, y + h / 2 + 1, { size: 13, weight: 600, color: primary ? PAL.white : PAL.ink, align: 'center', baseline: 'middle' });
+  hits.push({ id: 'ov:' + label, kind: 'ovbtn', label, x, y, w, h, cx: x + w / 2, cy: y + h / 2, on });
+}
+
+// ---------- Журнал: копирование и показ ----------
+const jEl = document.getElementById('journal'), jText = document.getElementById('jtext');
+function copyText(text) {
+  const fallback = () => { const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.left = '-9999px'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e) { /* пусть скопируют вручную из окна */ } document.body.removeChild(ta); };
+  try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(fallback); else fallback(); } catch (e) { fallback(); }
+}
+let jOpenedAt = 0;
+function showJournal(copy) { const t = journalText(); jText.textContent = t; if (copy) copyText(t); jEl.classList.add('show'); jOpenedAt = Date.now(); J.closeSegment(); }
+function hideJournal() { jEl.classList.remove('show'); J.resume(); schedule(); }
+const realClick = fn => e => { if (Date.now() - jOpenedAt < 350) return; fn(e); };   // синтетический click после касания по кнопке не должен закрыть только что открытое окно
+document.getElementById('jclose').addEventListener('click', realClick(hideJournal));
+jEl.addEventListener('pointerdown', e => { if (e.target === jEl) hideJournal(); });   // закрытие по фону — на нажатие, не на клик
+document.getElementById('jcopy').addEventListener('click', realClick(() => copyText(journalText())));
+document.getElementById('jclear').addEventListener('click', realClick(() => { J.levels = {}; J.started = Date.now(); J.openLevel(G.lv); saveJ(); jText.textContent = journalText(); schedule(); }));
+
+// ---------- Ввод: касание или клик по полю; нажатие (и наведение мышью) показывает, куда шагнёт сердце ----------
+function hitTest(e) {
+  const r = cv.getBoundingClientRect(), vx = (e.clientX - r.left - OX) / SC, vy = (e.clientY - r.top - OY) / SC;
+  for (let i = hits.length - 1; i >= 0; i--) { const t = hits[i]; if (vx >= t.x && vx <= t.x + t.w && vy >= t.y && vy <= t.y + t.h) return t; }
+  return null;
+}
+function act(t) {
+  if (t.kind === 'cell') { const S = cur(), mv = moveFor(S, t.cell); if (mv) { J.noteTap(t.cell, mv); FLURRY.step(mv); } return; }
+  if (t.kind === 'btn' || t.kind === 'ovbtn') { t.on(); return; }
+}
+cv.addEventListener('pointerdown', e => { down = hitTest(e); if (down && down.kind === 'cell') { G.preview = down.cell; schedule(); } try { cv.setPointerCapture(e.pointerId); } catch (err) { /* не поддерживается */ } e.preventDefault(); });
+cv.addEventListener('pointerup', e => { const up = hitTest(e), t = down && up && down.id === up.id ? up : null; down = null; if (t) act(t); G.preview = e.pointerType === 'mouse' && up && up.kind === 'cell' ? up.cell : null; schedule(); e.preventDefault(); });
+cv.addEventListener('pointercancel', () => { down = null; G.preview = null; schedule(); });
+cv.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; const t = hitTest(e), id = t ? t.id : null, c = t && t.kind === 'cell' ? t.cell : null; if (id !== G.hover || !same(c || [0, 0], G.preview || [0, 0])) { G.hover = id; G.preview = c; cv.style.cursor = t && (t.kind === 'cell' || t.kind === 'btn' || t.kind === 'ovbtn') ? 'pointer' : 'default'; schedule(); } });
+cv.addEventListener('pointerleave', () => { if (G.hover) { G.hover = null; G.preview = null; schedule(); } });
+cv.addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('pagehide', () => { J.closeSegment(); saveJ(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { J.closeSegment(); saveJ(); } else if (!jEl.classList.contains('show')) J.resume(); });
+
+// ---------- Размер экрана: виртуальная сетка 390×800 масштабируется целиком, по центру, с учётом безопасных зон ----------
+function resize() {
+  W = window.innerWidth; H = window.innerHeight; DPR = Math.min(window.devicePixelRatio || 1, 3);
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR); cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  const pt = document.getElementById('pt'), pb = document.getElementById('pb');
+  const safeTop = pt ? parseFloat(getComputedStyle(pt).height) || 0 : 0, safeBottom = pb ? parseFloat(getComputedStyle(pb).height) || 0 : 0;
+  SC = Math.max(0.5, Math.min(1.3, Math.min(W / VW, (H - safeTop - safeBottom) / VH)));
+  OX = (W - VW * SC) / 2; OY = safeTop + Math.max(0, (H - safeTop - safeBottom - VH * SC) / 2);
+  draw();
+}
+onChange = schedule;
+window.addEventListener('resize', resize);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
+resize();
+loop();
+})();
+</script>
+
+<!-- Как играть / How to play: добавлено при выкладке на сайт игр -->
+<style>
+#htp-ov{position:fixed;inset:0;z-index:2147483000;background:rgba(40,50,55,.45);display:none;align-items:center;justify-content:center;padding:16px}
+#htp-ov.on{display:flex}
+#htp-card{background:#fffdf7;color:#2c3236;max-width:460px;width:100%;max-height:86vh;overflow:auto;border-radius:16px;padding:16px 18px 14px;box-shadow:0 10px 40px rgba(0,0,0,.25);font:16px/1.45 -apple-system,"Segoe UI",Roboto,sans-serif}
+#htp-card .htp-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px}
+#htp-card h2{margin:0;font-size:20px}
+#htp-card ul{margin:0;padding-left:20px}#htp-card li{margin:0 0 8px}
+#htp-card .htp-lang{flex:none;display:flex;border:1px solid #c9d3d6;border-radius:9px;overflow:hidden}
+#htp-card .htp-lang button{border:0;background:none;padding:3px 8px;font-family:inherit;font-size:13px;line-height:1.2;color:#5b6468;cursor:pointer}
+#htp-card .htp-lang button.cur{background:#3f6b57;color:#fff}
+#htp-card .htp-note{color:#6b7478;font-size:14px;margin:4px 0 0}
+#htp-card .htp-go{display:block;width:100%;margin-top:10px;padding:11px;border:0;border-radius:10px;background:#3f6b57;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+#htp-fixed{position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:2147482999;border:1px solid #c9d3d6;background:#fffdf7;color:#2c3236;border-radius:14px;padding:4px 12px;font:14px/1.2 -apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer}
+</style>
+<div id="htp-ov" role="dialog" aria-modal="true" aria-labelledby="htp-h"><div id="htp-card">
+<div class="htp-top"><h2 id="htp-h"></h2><div class="htp-lang"><button type="button" data-l="ru">RU</button><button type="button" data-l="en">EN</button></div></div>
+<ul id="htp-list"></ul><p class="htp-note" id="htp-note"></p><button class="htp-go" type="button" id="htp-go"></button></div></div>
+<script>
+(function(){
+  var T={"ru": {"title": "Как играть: Подтянуть переполох", "items": ["<b>Цель:</b> каждый воробей сидит в кусте своей ленты.", "<b>Ваш ход</b> — коснуться любой клетки сада. Все воробьи и садовница на ряду и столбце <b>сердца переполоха</b> (в пределах его размаха) отпрыгивают на клетку от сердца, потом сердце шагает на клетку к нажатой.", "Прыгают все в досягаемости — и садовница, и уже устроенные птицы. Изгородь их останавливает.", "Подводите сердце с той стороны, откуда воробью лететь в его куст.", "Воробей в углу не в своём кусте или запертое сердце — сигнал отменить ход."], "note": "Сама игра пока только на русском.", "go": "Понятно, играть", "btn": "Как играть"}, "en": {"title": "How to play: Pull the Flurry", "items": ["<b>Goal:</b> every sparrow sits in the bush of its ribbon colour.", "<b>Your move:</b> tap any garden cell. Every sparrow and the gardener on the row and column of the <b>heart of the flurry</b> (within its reach) hop one cell away from the heart, then the heart steps one cell towards your tap.", "Everything in reach hops — the gardener and birds already in place too. Hedges stop them.", "Bring the heart in from the side opposite the bush the sparrow should fly to.", "A sparrow cornered outside its bush, or a trapped heart, means: undo."], "note": "The game itself is in Russian for now; this card explains the rules.", "go": "Got it, play", "btn": "How to play"}}, SLUG='flurry-pull', FIXED=true, KEY='htp-seen:'+SLUG, ov=document.getElementById('htp-ov');
+  function get(k){try{return localStorage.getItem(k);}catch(e){return null;}} function set(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+  var q=(location.search.match(/[?&]lang=(ru|en)/)||[])[1];
+  var lang=q||get('games-lang')||((navigator.language||'').toLowerCase().indexOf('ru')===0?'ru':'en');
+  var b=document.createElement('button'); b.type='button';
+  function paint(){var t=T[lang];document.getElementById('htp-h').textContent=t.title;document.getElementById('htp-list').innerHTML=t.items.map(function(i){return '<li>'+i+'</li>';}).join('');
+    document.getElementById('htp-note').textContent=t.note;document.getElementById('htp-go').textContent=t.go;b.textContent=t.btn;
+    [].forEach.call(ov.querySelectorAll('.htp-lang button'),function(x){x.classList.toggle('cur',x.getAttribute('data-l')===lang);});}
+  function open(){paint();ov.classList.add('on');} function close(){ov.classList.remove('on');set(KEY,'1');}
+  [].forEach.call(ov.querySelectorAll('.htp-lang button'),function(x){x.addEventListener('click',function(){lang=x.getAttribute('data-l');set('games-lang',lang);paint();});});
+  document.getElementById('htp-go').addEventListener('click',close);
+  ov.addEventListener('click',function(e){if(e.target===ov)close();});
+  var copy=document.getElementById('copy');
+  if(copy&&copy.parentNode&&!FIXED){copy.insertAdjacentElement('beforebegin',b);} else {b.id='htp-fixed';document.body.appendChild(b);}
+  b.addEventListener('click',open); paint();
+  if(get(KEY)!=='1'&&!/[?&](selftest|level|test)=/.test(location.search))open();
+})();
+</script>
+</body>
+</html>

@@ -624,29 +624,42 @@ resize();
 })();
 </script>
 
-<!-- Как играть: добавлено при выкладке на сайт игр -->
+<!-- Как играть / How to play: добавлено при выкладке на сайт игр -->
 <style>
 #htp-ov{position:fixed;inset:0;z-index:2147483000;background:rgba(40,50,55,.45);display:none;align-items:center;justify-content:center;padding:16px}
 #htp-ov.on{display:flex}
-#htp-card{background:#fffdf7;color:#2c3236;max-width:440px;width:100%;max-height:85vh;overflow:auto;border-radius:16px;padding:18px 18px 14px;box-shadow:0 10px 40px rgba(0,0,0,.25);font:16px/1.45 -apple-system,"Segoe UI",Roboto,sans-serif}
-#htp-card h2{margin:0 0 10px;font-size:20px}
+#htp-card{background:#fffdf7;color:#2c3236;max-width:460px;width:100%;max-height:86vh;overflow:auto;border-radius:16px;padding:16px 18px 14px;box-shadow:0 10px 40px rgba(0,0,0,.25);font:16px/1.45 -apple-system,"Segoe UI",Roboto,sans-serif}
+#htp-card .htp-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px}
+#htp-card h2{margin:0;font-size:20px}
 #htp-card ul{margin:0;padding-left:20px}#htp-card li{margin:0 0 8px}
+#htp-card .htp-lang{flex:none;display:flex;border:1px solid #c9d3d6;border-radius:9px;overflow:hidden}
+#htp-card .htp-lang button{border:0;background:none;padding:3px 8px;font-family:inherit;font-size:13px;line-height:1.2;color:#5b6468;cursor:pointer}
+#htp-card .htp-lang button.cur{background:#3f6b57;color:#fff}
+#htp-card .htp-note{color:#6b7478;font-size:14px;margin:4px 0 0}
 #htp-card .htp-go{display:block;width:100%;margin-top:10px;padding:11px;border:0;border-radius:10px;background:#3f6b57;color:#fff;font:inherit;font-weight:600;cursor:pointer}
 #htp-fixed{position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:2147482999;border:1px solid #c9d3d6;background:#fffdf7;color:#2c3236;border-radius:14px;padding:4px 12px;font:14px/1.2 -apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer}
 </style>
-<div id="htp-ov" role="dialog" aria-modal="true" aria-labelledby="htp-h"><div id="htp-card"><h2 id="htp-h">Как играть: Заслуга в расход</h2><ul><li><b>Цель:</b> подняться на вершину башни, этаж за этажом.</li><li><b>Дело</b> — доброе дело, даёт медаль. <b>Ниша</b> открывает спрятанные дела.</li><li>Медаль тратится один раз: либо <b>Заплатить</b> ею цену двери, либо <b>Вложиться</b> — +1 сила навсегда (не больше 5).</li><li><b>Страж</b> медалей не берёт: пропускает, только если сила не меньше его числа <i>плюс медали у вас в кошеле</i>. Лишние медали мешают.</li><li>Дверь можно и <b>Выбить</b>: нужна сила на 1 больше цены, и эта сила сгорит.</li><li>Ход не отменяется. Если сделать нечего — тупик, начните уровень заново. Счёт = этаж × оставшаяся сила.</li></ul><button class="htp-go" type="button">Понятно, играть</button></div></div>
+<div id="htp-ov" role="dialog" aria-modal="true" aria-labelledby="htp-h"><div id="htp-card">
+<div class="htp-top"><h2 id="htp-h"></h2><div class="htp-lang"><button type="button" data-l="ru">RU</button><button type="button" data-l="en">EN</button></div></div>
+<ul id="htp-list"></ul><p class="htp-note" id="htp-note"></p><button class="htp-go" type="button" id="htp-go"></button></div></div>
 <script>
 (function(){
-  var KEY='htp-seen:merit', ov=document.getElementById('htp-ov');
-  function open(){ov.classList.add('on');} function close(){ov.classList.remove('on');try{localStorage.setItem(KEY,'1');}catch(e){}}
-  ov.querySelector('.htp-go').addEventListener('click',close);
+  var T={"ru": {"title": "Как играть: Заслуга в расход", "items": ["<b>Цель:</b> подняться на вершину башни, этаж за этажом.", "<b>Дело</b> — доброе дело, даёт медаль. <b>Ниша</b> открывает спрятанные дела.", "Медаль тратится один раз: либо <b>Заплатить</b> ею цену двери, либо <b>Вложиться</b> — +1 сила навсегда (не больше 5).", "<b>Страж</b> медалей не берёт: пропускает, только если сила не меньше его числа <i>плюс медали у вас в кошеле</i>. Лишние медали мешают.", "Дверь можно и <b>Выбить</b>: нужна сила на 1 больше цены, и эта сила сгорит.", "Ход не отменяется. Если сделать нечего — тупик, начните уровень заново. Счёт = этаж × оставшаяся сила."], "note": "Сама игра пока только на русском.", "go": "Понятно, играть", "btn": "Как играть"}, "en": {"title": "How to play: Merit to Spend", "items": ["<b>Goal:</b> climb to the top of the tower, floor by floor.", "<b>«Дело»</b> (Deed) — a good deed earns a medal. <b>«Ниша»</b> (Niche) opens hidden deeds.", "A medal is spent once: either <b>«Заплатить»</b> (Pay) a door's price with it, or <b>«Вложиться»</b> (Invest) — +1 strength for good (up to 5).", "A <b>guard</b> takes no medals: he lets you pass (<b>«Пройти»</b>) only if your strength is at least his number <i>plus the medals in your purse</i>. Spare medals get in the way.", "You can also <b>«Выбить»</b> (Break) a door: it needs strength one above the price, and that strength burns away.", "Moves can't be undone. If nothing can be done, it's a dead end — restart the level. Score = floor × strength left."], "note": "The game itself is in Russian for now; this card explains the rules.", "go": "Got it, play", "btn": "How to play"}}, SLUG='merit', FIXED=true, KEY='htp-seen:'+SLUG, ov=document.getElementById('htp-ov');
+  function get(k){try{return localStorage.getItem(k);}catch(e){return null;}} function set(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+  var q=(location.search.match(/[?&]lang=(ru|en)/)||[])[1];
+  var lang=q||get('games-lang')||((navigator.language||'').toLowerCase().indexOf('ru')===0?'ru':'en');
+  var b=document.createElement('button'); b.type='button';
+  function paint(){var t=T[lang];document.getElementById('htp-h').textContent=t.title;document.getElementById('htp-list').innerHTML=t.items.map(function(i){return '<li>'+i+'</li>';}).join('');
+    document.getElementById('htp-note').textContent=t.note;document.getElementById('htp-go').textContent=t.go;b.textContent=t.btn;
+    [].forEach.call(ov.querySelectorAll('.htp-lang button'),function(x){x.classList.toggle('cur',x.getAttribute('data-l')===lang);});}
+  function open(){paint();ov.classList.add('on');} function close(){ov.classList.remove('on');set(KEY,'1');}
+  [].forEach.call(ov.querySelectorAll('.htp-lang button'),function(x){x.addEventListener('click',function(){lang=x.getAttribute('data-l');set('games-lang',lang);paint();});});
+  document.getElementById('htp-go').addEventListener('click',close);
   ov.addEventListener('click',function(e){if(e.target===ov)close();});
-  var b=document.createElement('button'); b.type='button'; b.textContent='Как играть';
   var copy=document.getElementById('copy');
-  if(copy&&copy.parentNode&&!true){copy.insertAdjacentElement('beforebegin',b);} else {b.id='htp-fixed';document.body.appendChild(b);}
-  b.addEventListener('click',open);
-  var seen=false; try{seen=localStorage.getItem(KEY)==='1';}catch(e){}
-  if(!seen&&!/[?&](selftest|level|test)=/.test(location.search))open();
+  if(copy&&copy.parentNode&&!FIXED){copy.insertAdjacentElement('beforebegin',b);} else {b.id='htp-fixed';document.body.appendChild(b);}
+  b.addEventListener('click',open); paint();
+  if(get(KEY)!=='1'&&!/[?&](selftest|level|test)=/.test(location.search))open();
 })();
 </script>
 </body>

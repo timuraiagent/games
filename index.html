@@ -1,86 +1,200 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru" data-lang="ru">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Games</title>
+  <title>Игры · Games</title>
+  <script>
+    (function () {   // язык до отрисовки: ?lang= → выбор на сайте → язык браузера
+      var q = (location.search.match(/[?&]lang=(ru|en)/) || [])[1], s = null;
+      try { s = localStorage.getItem('games-lang'); } catch (e) {}
+      var l = q || s || ((navigator.language || '').toLowerCase().indexOf('ru') === 0 ? 'ru' : 'en');
+      document.documentElement.setAttribute('data-lang', l); document.documentElement.lang = l;
+    })();
+  </script>
   <style>
-    :root { --bg: #f6f5f1; --ink: #1c1b19; --mute: #6b675f; --card: #ffffff; --line: #e2dfd6; --accent: #b4441f; }
+    :root { --bg: #f6f5f1; --ink: #1c1b19; --mute: #6b675f; --card: #ffffff; --line: #e2dfd6; --accent: #b4441f; --tag: #efece4; }
     @media (prefers-color-scheme: dark) {
-      :root { --bg: #141412; --ink: #ecebe6; --mute: #9a968c; --card: #1e1d1a; --line: #33312c; --accent: #f08a5d; }
+      :root { --bg: #141412; --ink: #ecebe6; --mute: #9a968c; --card: #1e1d1a; --line: #33312c; --accent: #f08a5d; --tag: #2a2824; }
     }
     * { box-sizing: border-box; }
     body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-    main { max-width: 960px; margin: 0 auto; padding: 48px 16px 64px; }
-    h1 { margin: 0 0 28px; font-size: 32px; letter-spacing: -0.02em; }
+    main { max-width: 960px; margin: 0 auto; padding: 40px 16px 64px; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+    h1 { margin: 0; font-size: 32px; letter-spacing: -0.02em; }
+    .intro { margin: 0 0 8px; max-width: 680px; }
+    .intro + .intro { color: var(--mute); }
+    section { margin-top: 36px; }
+    section > h2 { margin: 0 0 4px; font-size: 22px; }
+    section > p { margin: 0 0 14px; color: var(--mute); max-width: 680px; }
     .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
-    .card { display: block; padding: 20px; background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    .card { display: flex; flex-direction: column; gap: 6px; padding: 18px 20px; background: var(--card); border: 1px solid var(--line); border-radius: 12px;
             color: inherit; text-decoration: none; transition: border-color .15s, transform .15s; }
     .card:hover, .card:focus-visible { border-color: var(--accent); transform: translateY(-2px); outline: none; }
-    .card h2 { margin: 0 0 6px; font-size: 19px; }
+    .card h2 { margin: 0; font-size: 19px; }
     .card p { margin: 0; color: var(--mute); }
+    .card p.how { color: var(--ink); font-size: 15px; }
+    .card p.tags { margin-top: auto; padding-top: 6px; font-size: 13px; color: var(--mute); }
+    .card p.tags span.t { display: inline-block; background: var(--tag); border-radius: 6px; padding: 1px 7px; margin: 2px 4px 0 0; }
+    .lang { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; flex: none; }
+    .lang button { border: 0; background: var(--card); color: var(--mute); padding: 6px 12px; font: inherit; font-size: 14px; cursor: pointer; }
+    .lang button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+    [data-lang="ru"] main [lang="en"], [data-lang="en"] main [lang="ru"] { display: none; }
   </style>
 </head>
 <body>
   <main>
-    <h1>Games</h1>
-    <div class="grid">
+    <header>
+      <h1><span lang="ru">Игры</span><span lang="en">Games</span></h1>
+      <div class="lang" role="group" aria-label="Язык / Language">
+        <button type="button" data-l="ru">RU</button><button type="button" data-l="en">EN</button>
+      </div>
+    </header>
+    <p class="intro">
+      <span lang="ru">Наши браузерные игры и прототипы игровых механик. Всё открывается прямо в браузере, ничего ставить не нужно; лучше всего — на телефоне.</span>
+      <span lang="en">Our browser games and game-mechanic prototypes. Everything runs right in the browser, nothing to install; best on a phone.</span>
+    </p>
+    <p class="intro">
+      <span lang="ru">Игры — с десятками уровней и собственным оформлением. Прототипы — короткие проверки одной идеи: несколько уровней и простая графика. В каждом прототипе есть кнопка «Как играть», а «Скопировать журнал» сохраняет запись вашей игры — пришлите её автору, если играете по его просьбе.</span>
+      <span lang="en">Games have dozens of levels and their own art. Prototypes are quick tests of a single idea: a few levels and plain graphics. Every prototype has a “How to play” button, and “Скопировать журнал” (copy log) saves a record of your play — send it to the author if you're testing for them.</span>
+    </p>
+
+    <section id="games">
+      <h2><span lang="ru">Игры</span><span lang="en">Games</span></h2>
+      <p><span lang="ru">Собранные игры: много уровней, своё оформление.</span><span lang="en">Built games: many levels, their own art.</span></p>
+      <div class="grid">
       <!-- One card per game, newest first. Copy this block, fill it in, keep it above the end marker:
       <a class="card" href="my-game/">
         <h2>My Game</h2>
         <p>One line about the game.</p>
       </a>
+      Bilingual card (optional): wrap each text in <span lang="ru">…</span><span lang="en">…</span>.
       -->
-      <a class="card" href="own-second/">
-        <h2>Own Second</h2>
-        <p>Prototype: two guests walk toward each other along a row of café tables — time it so they meet. Russian only, for a phone.</p>
-      </a>
-      <a class="card" href="faith-warms/">
-        <h2>Faith Warms</h2>
-        <p>Prototype: each step converts the people around you and melts the ice — see the cascade before you move. Russian only, for a phone.</p>
-      </a>
-      <a class="card" href="merit/">
-        <h2>Merit to Spend</h2>
-        <p>Prototype: climb the tower floor by floor — spend each medal on a door or keep it for yourself; moves can't be undone. Russian only, for a phone.</p>
-      </a>
-      <a class="card" href="tethered-town-hall/">
-        <h2>Town Hall on a Chain</h2>
-        <p>Prototype: read which circle the next order will hit — it strikes the whole circle at once, across the ground. Russian only, for a phone.</p>
-      </a>
       <a class="card" href="thimble-tower/">
-        <h2>Thimble Tower</h2>
-        <p>First Godot build: a felt pincushion hedgehog climbs a sewing cabinet for the golden thimble — jam knitting needles into the spools to stop the stamps. 100 levels, no sound yet. For a phone. EN.</p>
-      </a>
-      <a class="card" href="hedge/">
-        <h2>Living Hedge</h2>
-        <p>Prototype: a rosehip hedge creeps toward the garden and frost lies on the beds — decide where and when to trim and where to sweep the frost. For a phone. RU / EN.</p>
-      </a>
-      <a class="card" href="fuse-two/">
-        <h2>The Fuse 2: Labels and Shutters</h2>
-        <p>Prototype: lead the little flame through the cellar where labels fire on the clock's chime and shutters open by hand. Russian only, for a phone.</p>
-      </a>
-      <a class="card" href="darning/">
-        <h2>Darning</h2>
-        <p>Prototype: mend grandma's woollen shawl — plug the moth, lock it in and wait, or fold the mark away. For a phone. RU / EN.</p>
-      </a>
-      <a class="card" href="warm-house/">
-        <h2>Warm House</h2>
-        <p>Prototype: guests arrive tonight — use doors and the stove to warm the living room, keep the pantry cold and dry out the damp. For a phone. RU / EN.</p>
+        <h2><span lang="ru">Башня напёрстка</span><span lang="en">Thimble Tower</span></h2>
+        <p><span lang="ru">Ёжик-игольница из фетра лезет по швейному шкафу за золотым напёрстком.</span><span lang="en">A felt pincushion hedgehog climbs a sewing cabinet for the golden thimble.</span></p>
+        <p class="how"><b><span lang="ru">Как играть:</span><span lang="en">How to play:</span></b> <span lang="ru">втыкайте спицы в катушки, чтобы остановить штампы, и поднимайтесь выше.</span><span lang="en">jam knitting needles into the spools to stop the stamps and climb higher.</span></p>
+        <p class="tags"><span class="t"><span lang="ru">100 уровней</span><span lang="en">100 levels</span></span><span class="t"><span lang="ru">телефон</span><span lang="en">phone</span></span><span class="t">EN</span><span class="t"><span lang="ru">первая сборка на Godot, пока без звука</span><span lang="en">first Godot build, no sound yet</span></span></p>
       </a>
       <a class="card" href="dark-clinic/">
-        <h2>The Night Hatch</h2>
-        <p>Horror at a night apothecary: examine each caller through a hatch in the shutter and decide what goes in the packet — herb or poison. Demo, three nights, for a computer. RU / EN.</p>
+        <h2><span lang="ru">Ночное окошко</span><span lang="en">The Night Hatch</span></h2>
+        <p><span lang="ru">Хоррор в ночной аптеке.</span><span lang="en">Horror at a night apothecary.</span></p>
+        <p class="how"><b><span lang="ru">Как играть:</span><span lang="en">How to play:</span></b> <span lang="ru">рассматривайте каждого посетителя через окошко в ставне и решайте, что положить в пакет — траву или яд.</span><span lang="en">examine each caller through a hatch in the shutter and decide what goes in the packet — herb or poison.</span></p>
+        <p class="tags"><span class="t"><span lang="ru">демо, три ночи</span><span lang="en">demo, three nights</span></span><span class="t"><span lang="ru">компьютер</span><span lang="en">computer</span></span><span class="t">RU / EN</span></p>
       </a>
       <a class="card" href="fuse/">
-        <h2>The Fuse</h2>
-        <p>A night-time puzzle in the cellars of an old manor: a little flame follows your trail, and only its light opens the door. 100 levels, for a phone held upright. RU / EN.</p>
+        <h2><span lang="ru">Фитиль</span><span lang="en">The Fuse</span></h2>
+        <p><span lang="ru">Ночная головоломка в погребах старой усадьбы.</span><span lang="en">A night-time puzzle in the cellars of an old manor.</span></p>
+        <p class="how"><b><span lang="ru">Как играть:</span><span lang="en">How to play:</span></b> <span lang="ru">ведите героиню по погребу — огонёк ползёт по её следу, и только его свет открывает дверь.</span><span lang="en">lead the heroine through the cellar — a little flame follows your trail, and only its light opens the door.</span></p>
+        <p class="tags"><span class="t"><span lang="ru">100 уровней</span><span lang="en">100 levels</span></span><span class="t"><span lang="ru">телефон вертикально</span><span lang="en">phone, upright</span></span><span class="t">RU / EN</span></p>
       </a>
       <a class="card" href="sticks-tower/">
-        <h2>Sticks in the Wheels: Tower</h2>
-        <p>A mouse climbs a tower for the cheese: jam sticks into the wheels to freeze the hammers. 100 levels, for a phone held upright. RU / EN.</p>
+        <h2><span lang="ru">Палки в колёса: башня</span><span lang="en">Sticks in the Wheels: Tower</span></h2>
+        <p><span lang="ru">Мышь лезет на башню за сыром.</span><span lang="en">A mouse climbs a tower for the cheese.</span></p>
+        <p class="how"><b><span lang="ru">Как играть:</span><span lang="en">How to play:</span></b> <span lang="ru">вставляйте палки в колёса, чтобы остановить молоты, и проводите мышь наверх.</span><span lang="en">jam sticks into the wheels to freeze the hammers and get the mouse to the top.</span></p>
+        <p class="tags"><span class="t"><span lang="ru">100 уровней</span><span lang="en">100 levels</span></span><span class="t"><span lang="ru">телефон вертикально</span><span lang="en">phone, upright</span></span><span class="t">RU / EN</span></p>
       </a>
       <!-- games:end -->
-    </div>
+      </div>
+    </section>
+
+    <section id="combined">
+      <h2><span lang="ru">Прототипы: несколько механик в одной игре</span><span lang="en">Prototypes: several mechanics in one game</span></h2>
+      <p><span lang="ru">Проверяем, становится ли игра интереснее, когда механики работают вместе. По 8 уровней.</span><span lang="en">Testing whether a game gets more interesting when mechanics work together. 8 levels each.</span></p>
+      <div class="grid">
+      <a class="card" href="hedge/">
+        <h2><span lang="ru">Живая изгородь</span><span lang="en">Living Hedge</span></h2>
+        <p><span lang="ru">Осенняя дача: шиповник сам тянет побеги к грядкам, а ночью на огород лёг иней.</span><span lang="en">An autumn garden: a rosehip hedge creeps toward the beds, and frost has settled overnight.</span></p>
+        <p class="how"><b><span lang="ru">Как играть:</span><span lang="en">How to play:</span></b> <span lang="ru">коснитесь ветки — срежете её; коснитесь клетки у инея — сметёте иней туда. Не пустите изгородь на грядки до вечера.</span><span lang="en">tap a branch to cut it; tap a cell next to frost to sweep the frost onto it. Keep the hedge off the beds until evening.</span></p>
+        <p class="tags"><span class="t"><span lang="ru">8 уровней</span><span lang="en">8 levels</span></span><span class="t"><span lang="ru">телефон</span><span lang="en">phone</span></span><span class="t">RU / EN</span></p>
+      </a>
+      <a class="card" href="warm-house/">
+        <h2><span lang="ru">Тёплый дом</span><span lang="en">Warm House</span></h2>
+        <p><span lang="ru">Вечером приедут гости: в комнатах должно быть столько тепла, сколько нужно, — и нигде не сыро.</span><span lang="en">Guests arrive tonight: each room needs just the right warmth — and no damp anywhere.</span></p>
+        <p class="how"><b><span lang="ru">Как играть:</span><span lang="en">How to play:</span></b> <span lang="ru">открывайте и закрывайте двери и подбрасывайте дрова в печь; тепло перетекает через открытые двери, а закрытая комната остывает.</span><span lang="en">open and close doors and add wood to the stove; warmth flows through open doors, and a closed room cools down.</span></p>
+        <p class="tags"><span class="t"><span lang="ru">8 уровней</span><span lang="en">8 levels</span></span><span class="t"><span lang="ru">телефон</span><span lang="en">phone</span></span><span class="t">RU / EN</span></p>
+      </a>
+      <a class="card" href="darning/">
+        <h2><span lang="ru">Штопка</span><span lang="en">Darning</span></h2>
+        <p><span lang="ru">Бабушкина шерстяная шаль: где-то шерсть сбилась толсто, где-то протёрлась, и летит моль.</span><span lang="en">Grandma's woollen shawl: thick in places, worn through in others — and moths are coming.</span></p>
+        <p class="how"><b><span lang="ru">Как играть:</span><span lang="en">How to play:</span></b> <span lang="ru">коснитесь клетки, потом соседней — переложите слой шерсти; через одну — сложите лоскут. Утолщайте места, куда прилетит моль.</span><span lang="en">tap a cell, then a neighbour to move a layer of wool; tap one two cells away to fold a patch. Thicken the spots where moths will land.</span></p>
+        <p class="tags"><span class="t"><span lang="ru">8 уровней</span><span lang="en">8 levels</span></span><span class="t"><span lang="ru">телефон</span><span lang="en">phone</span></span><span class="t">RU / EN</span></p>
+      </a>
+      <a class="card" href="fuse-two/">
+        <h2><span lang="ru">Фитиль 2: ярлыки и створки</span><span lang="en">The Fuse 2: Labels and Shutters</span></h2>
+        <p><span lang="ru">Погреб старой усадьбы: огонёк ползёт по фитилю за вами, ярлыки срабатывают с боем часов.</span><span lang="en">An old manor's cellar: a little flame crawls along the fuse behind you, and labels fire on the clock's chime.</span></p>
+        <p class="how"><b><span lang="ru">Как играть:</span><span lang="en">How to play:</span></b> <span lang="ru">касайтесь соседней клетки — делаете шаг; выйдите в дверь, пока её освещает огонёк или лампа. Правила — на странице.</span><span lang="en">tap a neighbouring cell to step; leave through the door while the flame or a lamp lights it. Rules are on the page.</span></p>
+        <p class="tags"><span class="t"><span lang="ru">8 уровней</span><span lang="en">8 levels</span></span><span class="t"><span lang="ru">телефон</span><span lang="en">phone</span></span><span class="t"><span lang="ru">только RU</span><span lang="en">RU only</span></span></p>
+      </a>
+      </div>
+    </section>
+
+    <section id="mechanics">
+      <h2><span lang="ru">Прототипы одной механики</span><span lang="en">Prototypes: one mechanic each</span></h2>
+      <p><span lang="ru">Каждый проверяет одну новую механику. Сами прототипы пока на русском; кнопка «Как играть» внутри объясняет правила на русском и английском.</span><span lang="en">Each one tests a single new mechanic. The prototypes themselves are in Russian for now; the “How to play” button inside explains the rules in Russian and English.</span></p>
+      <div class="grid">
+      <a class="card" href="gift-tug/">
+        <h2><span lang="ru">Буксир подарков</span><span lang="en">Gift Tug</span></h2>
+        <p><span lang="ru">Канал перед праздником: подарки сами плывут к своим пирсам.</span><span lang="en">A canal before the holiday: gifts float to their piers by themselves.</span></p>
+        <p class="how"><b><span lang="ru">Как играть:</span><span lang="en">How to play:</span></b> <span lang="ru">ведите буксир по соседним клеткам — он тянет за собой всё на линии троса, а пойманный подарок дальше идёт только за ним. Доведите каждый подарок до пирса его цвета.</span><span lang="en">move the tug cell by cell — it pulls everything on its tow line, and a caught gift then follows only the tug. Bring every gift to its pier.</span></p>
+        <p class="tags"><span class="t"><span lang="ru">9 уровней</span><span lang="en">9 levels</span></span><span class="t"><span lang="ru">телефон</span><span lang="en">phone</span></span><span class="t"><span lang="ru">RU, правила RU / EN</span><span lang="en">RU, rules RU / EN</span></span></p>
+      </a>
+      <a class="card" href="flurry-pull/">
+        <h2><span lang="ru">Подтянуть переполох</span><span lang="en">Pull the Flurry</span></h2>
+        <p><span lang="ru">Сад, воробьи и сердце переполоха, от которого все отпрыгивают.</span><span lang="en">A garden, sparrows, and a heart of the flurry that everything hops away from.</span></p>
+        <p class="how"><b><span lang="ru">Как играть:</span><span lang="en">How to play:</span></b> <span lang="ru">коснитесь клетки — всё на ряду и столбце сердца отпрыгнет от него, а сердце шагнёт к нажатой клетке. Рассадите воробьёв по кустам их ленты.</span><span lang="en">tap a cell — everything on the heart's row and column hops away from it, and the heart steps toward your tap. Get each sparrow into its bush.</span></p>
+        <p class="tags"><span class="t"><span lang="ru">10 уровней</span><span lang="en">10 levels</span></span><span class="t"><span lang="ru">телефон</span><span lang="en">phone</span></span><span class="t"><span lang="ru">RU, правила RU / EN</span><span lang="en">RU, rules RU / EN</span></span></p>
+      </a>
+      <a class="card" href="duckling-path/">
+        <h2><span lang="ru">Дорожка для утят</span><span lang="en">Path for Ducklings</span></h2>
+        <p><span lang="ru">Утята ходят только по дорожке, которую вы прокладываете.</span><span lang="en">Ducklings walk only along the path you lay.</span></p>
+        <p class="how"><b><span lang="ru">Как играть:</span><span lang="en">How to play:</span></b> <span lang="ru">касайтесь клетки у конца дорожки — она растёт, и все утята делают шаг вперёд. Каждый должен дойти до своей миски; севший загораживает путь тем, кто сзади.</span><span lang="en">tap a cell at the end of the path — it grows, and every duckling steps forward. Each must reach its own bowl; one that sits down blocks those behind.</span></p>
+        <p class="tags"><span class="t"><span lang="ru">7 уровней</span><span lang="en">7 levels</span></span><span class="t"><span lang="ru">телефон</span><span lang="en">phone</span></span><span class="t"><span lang="ru">RU, правила RU / EN</span><span lang="en">RU, rules RU / EN</span></span></p>
+      </a>
+      <a class="card" href="cast-in-plaster/">
+        <h2><span lang="ru">Восторг в гипсе</span><span lang="en">Delight in Plaster</span></h2>
+        <p><span lang="ru">Искры летят к тёмным фонарям и разгораются всё ярче.</span><span lang="en">Sparks fly to dark lanterns and glow brighter and brighter.</span></p>
+        <p class="how"><b><span lang="ru">Как играть:</span><span lang="en">How to play:</span></b> <span lang="ru">коснитесь клетки — гипс застынет на участке, и искра под ним станет фигуркой своего сияния. Соберите на полке нужные фигурки, пока искры не погасли.</span><span lang="en">tap a cell — plaster sets over a patch, and a spark under it becomes a figurine of its glow. Fill the shelf with the right figurines before the sparks go out.</span></p>
+        <p class="tags"><span class="t"><span lang="ru">9 уровней</span><span lang="en">9 levels</span></span><span class="t"><span lang="ru">телефон</span><span lang="en">phone</span></span><span class="t"><span lang="ru">RU, правила RU / EN</span><span lang="en">RU, rules RU / EN</span></span></p>
+      </a>
+      <a class="card" href="tethered-town-hall/">
+        <h2><span lang="ru">Ратуша на цепи</span><span lang="en">Town Hall on a Chain</span></h2>
+        <p><span lang="ru">Ратуша отдаёт приказы по расписанию — всему кругу вокруг себя разом.</span><span lang="en">The town hall gives orders on a schedule — to the whole circle around it at once.</span></p>
+        <p class="how"><b><span lang="ru">Как играть:</span><span lang="en">How to play:</span></b> <span lang="ru">переставляйте ратушу на цепи; её приказ (полив или свет) бьёт по кругу длиной цепи. Чтобы к концу всё цвело и горело, а ни одна клумба не была полита дважды.</span><span lang="en">move the town hall on its chain; its order (water or light) hits the whole circle within reach. Make everything bloom and glow, without watering any bed twice.</span></p>
+        <p class="tags"><span class="t"><span lang="ru">8 уровней</span><span lang="en">8 levels</span></span><span class="t"><span lang="ru">телефон</span><span lang="en">phone</span></span><span class="t"><span lang="ru">RU, правила RU / EN</span><span lang="en">RU, rules RU / EN</span></span></p>
+      </a>
+      <a class="card" href="own-second/">
+        <h2><span lang="ru">Своя секунда</span><span lang="en">Own Second</span></h2>
+        <p><span lang="ru">Кафе-веранда: гости идут навстречу друг другу к своему столику.</span><span lang="en">A café veranda: guests walk toward each other to their table.</span></p>
+        <p class="how"><b><span lang="ru">Как играть:</span><span lang="en">How to play:</span></b> <span lang="ru">касайтесь свободной клетки — гость задержится на её краю на один ход. Сведите каждую пару у их столика одновременно.</span><span lang="en">tap a free cell — a guest will pause at its edge for one move. Get each pair to their table at the same time.</span></p>
+        <p class="tags"><span class="t"><span lang="ru">8 уровней</span><span lang="en">8 levels</span></span><span class="t"><span lang="ru">телефон</span><span lang="en">phone</span></span><span class="t"><span lang="ru">RU, правила RU / EN</span><span lang="en">RU, rules RU / EN</span></span></p>
+      </a>
+      <a class="card" href="merit/">
+        <h2><span lang="ru">Заслуга в расход</span><span lang="en">Merit to Spend</span></h2>
+        <p><span lang="ru">Башня, двери и стражи; медали за добрые дела тратятся только один раз.</span><span lang="en">A tower of doors and guards; medals for good deeds can be spent only once.</span></p>
+        <p class="how"><b><span lang="ru">Как играть:</span><span lang="en">How to play:</span></b> <span lang="ru">отдавайте медаль двери или вкладывайте её в силу; стража проходят силой, и лишние медали мешают. Ход не отменяется.</span><span lang="en">pay a door with a medal or invest it in strength; guards are passed by strength, and spare medals get in the way. Moves can't be undone.</span></p>
+        <p class="tags"><span class="t"><span lang="ru">10 уровней</span><span lang="en">10 levels</span></span><span class="t"><span lang="ru">телефон</span><span lang="en">phone</span></span><span class="t"><span lang="ru">RU, правила RU / EN</span><span lang="en">RU, rules RU / EN</span></span></p>
+      </a>
+      <a class="card" href="faith-warms/">
+        <h2><span lang="ru">Вера греет</span><span lang="en">Faith Warms</span></h2>
+        <p><span lang="ru">Зимняя деревня: вера переходит от человека к человеку и греет очаги.</span><span lang="en">A winter village: faith passes from person to person and warms the hearths.</span></p>
+        <p class="how"><b><span lang="ru">Как играть:</span><span lang="en">How to play:</span></b> <span lang="ru">шагайте героем — люди рядом уверуют и разожгут очаги. Зажгите все очаги разом и не подходите верующими к леднику.</span><span lang="en">walk the hero — people nearby gain faith and light the hearths. Light them all at once, and keep believers away from the glacier.</span></p>
+        <p class="tags"><span class="t"><span lang="ru">10 уровней</span><span lang="en">10 levels</span></span><span class="t"><span lang="ru">телефон</span><span lang="en">phone</span></span><span class="t"><span lang="ru">RU, правила RU / EN</span><span lang="en">RU, rules RU / EN</span></span></p>
+      </a>
+      </div>
+    </section>
   </main>
+  <script>
+    (function () {
+      var root = document.documentElement, btns = document.querySelectorAll('.lang button');
+      function paint() { var l = root.getAttribute('data-lang'); for (var i = 0; i < btns.length; i++) btns[i].setAttribute('aria-pressed', btns[i].getAttribute('data-l') === l ? 'true' : 'false'); }
+      for (var i = 0; i < btns.length; i++) btns[i].addEventListener('click', function () {
+        var l = this.getAttribute('data-l'); root.setAttribute('data-lang', l); root.lang = l;
+        try { localStorage.setItem('games-lang', l); } catch (e) {}
+        paint();
+      });
+      paint();
+    })();
+  </script>
 </body>
 </html>

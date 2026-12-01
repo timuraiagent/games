@@ -1,0 +1,808 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#f5f6f1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='4' width='56' height='56' rx='12' fill='%23e2e9df'/%3E%3Cpath d='M32 12C31 26 48 26 49 39c1 9-8 17-16 16-10-1-17-10-13-19 2-7 11-8 12-24z' fill='%23f2f7f1' stroke='%23497568' stroke-width='3'/%3E%3C/svg%3E">
+<title>Восторг в гипсе — увидит ли игрокиня 30–50 с одного взгляда, куда полетит каждая искра и в какой такт её сияние станет нужным, — и останется ли такой подсчёт отдыхом, а не шахматным расчётом?</title>
+<style>
+:root{--ink:#354843;--muted:#6b7a73;--line:#d2dcd0;--paper:#f5f6f1;--white:#ffffff}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none;-webkit-text-size-adjust:100%}
+.app{max-width:560px;margin:0 auto;padding:12px 10px calc(12px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
+@media(min-width:700px) and (min-height:640px){body{display:flex;flex-direction:column}.app{margin:auto;padding-top:20px;padding-bottom:20px}}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:6px 14px;flex-wrap:wrap;padding:0 4px;min-height:28px}
+header h1{margin:0;font:400 22px/1.2 Georgia,"Times New Roman",serif;letter-spacing:-.5px}
+header .lv{display:flex;flex-direction:column;align-items:flex-end;gap:1px;color:var(--muted);font-size:14px;line-height:1.25;text-align:right}
+.board{width:100%;line-height:0}
+canvas{box-sizing:content-box;display:block;touch-action:none;outline:none;border:1px solid var(--line);border-radius:14px;background:#fafbf9;box-shadow:0 5px 18px #3548430a}
+.buttons{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;color:var(--ink);background:var(--white);border:1px solid #b8c4c8;border-radius:10px;padding:10px 12px;min-height:44px;cursor:pointer;-webkit-tap-highlight-color:transparent;flex:1 1 auto;white-space:nowrap}
+button:active{background:#e6ebe6}
+button:disabled{opacity:.4;cursor:default}
+button.primary{background:#e4ebe4;border-color:#6b7c74}
+button.hidden{display:none}
+.overlay{position:fixed;inset:0;background:#35484366;display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.overlay.hidden{display:none}
+.sheet{background:var(--white);border-radius:14px;padding:14px;width:100%;max-width:560px;display:flex;flex-direction:column;gap:10px;max-height:92vh}
+.sheet h2{margin:0;font-size:17px;font-weight:600;line-height:1.3}
+.sheet textarea{font:13px/1.45 ui-monospace,Menlo,monospace;color:var(--ink);width:100%;flex:1;min-height:40vh;border:1px solid var(--line);border-radius:8px;padding:8px;background:#f7f8f6;resize:none;-webkit-user-select:text;user-select:text}
+.sheet .note{color:var(--muted);font-size:14px;margin:0}
+</style>
+</head>
+<body>
+<div class="app">
+  <header><h1>Восторг в гипсе</h1><div class="lv"><span id="lv"></span><span id="lvname"></span></div></header>
+  <div class="board" id="board"><canvas id="c"></canvas></div>
+  <div class="buttons">
+    <button id="undo" type="button">Отменить ход</button>
+    <button id="restart" type="button">Заново</button>
+    <button id="next" type="button" class="primary hidden">Дальше</button>
+    <button id="copy" type="button">Скопировать журнал</button>
+  </div>
+</div>
+<div class="overlay hidden" id="ov"><div class="sheet"><h2>Журнал плейтеста</h2><textarea id="jt" readonly></textarea><p class="note" id="jn"></p><button id="close" type="button">Закрыть</button></div></div>
+<script>
+(function () {
+'use strict';
+// ===== mechanics/cast-in-plaster/skeleton.js — дословно =====
+const module = { exports: {} };
+// СКЕЛЕТ «Восторг в гипсе» (cast-in-plaster): правила карточки кодом, без экрана.
+// Сад: '.' лужайка, 'L' тёмный фонарь, буквы — искры, ' ' — вне сада (как край: стена).
+// Ход один — нажать свободную клетку (пустую или с искрой); для P=2 нажатая — левая верхняя
+// квадрата. Сначала заливка P×P: искра застывает фигуркой набранного сияния (и стены), пустая
+// клетка — гипс, тёмный фонарь замуровывается навсегда, горящий остаётся гореть под стеной.
+// Потом такт: каждая живая искра летит на клетку к ближайшему тёмному фонарю (поровну — левее,
+// затем выше): по ряду до его столбца, потом по столбцу; стена или край — шаг по другой оси,
+// нет шага — искра гаснет. Прилетев на тёмный, искра зажигает его и разгорается на единицу.
+// Не стало тёмных фонарей — в тот же такт гаснут все искры. Цель: полка полна. Пропуска нет.
+// Элемент роста «поздний фонарь»: после at тактов является на отмеченной клетке, если она не
+// залита и на ней нет искры (заливка заранее замуровывает то, чего ещё нет).
+
+const K = (x, y) => x + ',' + y;
+const xy = k => k.split(',').map(Number);
+const NAMES = 'абвгдк';
+
+const levels = [
+  { id: 'поймать-сияние', intro: true, P: 1, shelf: [1, 3], map: ['аLLL.L', '......', '..бL..'] },
+  { id: 'защитить-фонарь', P: 1, shelf: [3, 1, 1], late: [{ x: 4, y: 2, at: 2 }],
+    map: [' б.LL ', '....Lа', 'вL. .L'] },
+  { id: 'квадрат-ловит-всех', P: 2, shelf: [3, 2], map: ['кLLL....', '........', 'L....LLд'] },
+];
+
+function init(level) {
+  const dark = [], byN = {};
+  level.map.forEach((row, y) => [...row].forEach((ch, x) => {
+    if (ch === 'L') dark.push(K(x, y));
+    if (NAMES.includes(ch)) byN[ch] = { x, y, g: 0, n: ch };
+  }));
+  const order = (level.order || [...level.map.join('')].filter(ch => NAMES.includes(ch))).join('');
+  return { lv: level, t: 0, dark, lit: [], walls: {}, sparks: [...order].map(n => byN[n]),
+    shelf: level.shelf.map(need => ({ need, done: false })), late: (level.late || []).map(l => ({ ...l })),
+    won: false };
+}
+
+const inside = (lv, x, y) => y >= 0 && y < lv.map.length && x >= 0 && x < lv.map[y].length && lv.map[y][x] !== ' ';
+const cellFree = (S, x, y) => inside(S.lv, x, y) && S.walls[K(x, y)] === undefined;
+
+// Свободные клетки: пустые или с искрой; для P=2 весь квадрат должен лечь в сад.
+function legal(S) {
+  if (S.won) return [];
+  const out = [], w = S.lv.map[0].length, h = S.lv.map.length;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (x + S.lv.P > w || y + S.lv.P > h || !inside(S.lv, x, y)) continue;
+    const k = K(x, y);
+    const spark = S.sparks.some(s => s.x === x && s.y === y);       // свободная: пустая или с искрой
+    if (S.walls[k] !== undefined) continue;
+    if (!spark && (S.dark.includes(k) || S.lit.includes(k))) continue;
+    out.push({ x, y });
+  }
+  return out;
+}
+
+function pour(N, x, y) {
+  const k = K(x, y);
+  if (!inside(N.lv, x, y) || N.walls[k] !== undefined) return;
+  const si = N.sparks.findIndex(s => s.x === x && s.y === y);
+  if (si >= 0) {                                                        // искра застывает фигуркой
+    const s = N.sparks.splice(si, 1)[0];
+    N.walls[k] = s.g;
+    const cell = N.shelf.find(c => !c.done && c.need === s.g);
+    if (cell) cell.done = true;
+    return;
+  }
+  const di = N.dark.indexOf(k);
+  if (di >= 0) N.dark.splice(di, 1);                                    // тёмный замурован навсегда
+  N.walls[k] = 'p';                                                     // гипс; горящий горит под стеной
+}
+
+// Такт: полёт всех живых искр разом (в порядке уровня — кто первый пришёл, тот и зажёг).
+function fly(N) {
+  const free = (x, y) => cellFree(N, x, y) || N.dark.includes(K(x, y)) || N.lit.includes(K(x, y));
+  for (const s of [...N.sparks]) {
+    if (!N.dark.length) { N.sparks.splice(N.sparks.indexOf(s), 1); continue; }
+    const tg = N.dark.map(k => { const [x, y] = xy(k); return { x, y, d: Math.abs(x - s.x) + Math.abs(y - s.y) }; })
+      .sort((a, b) => a.d - b.d || a.x - b.x || a.y - b.y)[0];
+    const sx = Math.sign(tg.x - s.x), sy = Math.sign(tg.y - s.y), steps = [];
+    if (sx) steps.push([sx, 0], [0, sy || 1], [0, sy || -1]);           // по ряду; стена — обход по столбцу
+    else steps.push([0, sy], [sx || 1, 0], [sx || -1, 0]);              // в столбце фонаря — обход по ряду
+    const mv = steps.find(([dx, dy]) => free(s.x + dx, s.y + dy));
+    if (!mv) { N.sparks.splice(N.sparks.indexOf(s), 1); continue; }     // нет шага — гаснет
+    s.x += mv[0]; s.y += mv[1];
+    const di = N.dark.indexOf(K(s.x, s.y));
+    if (di >= 0) { N.dark.splice(di, 1); N.lit.push(K(s.x, s.y)); s.g++; }
+  }
+}
+
+// Ход игрока и такт мира; старое состояние не меняется.
+function apply(S, m) {
+  const N = { ...S, t: S.t + 1, dark: [...S.dark], lit: [...S.lit], walls: { ...S.walls },
+    sparks: S.sparks.map(s => ({ ...s })), shelf: S.shelf.map(c => ({ ...c })),
+    late: S.late.map(l => ({ ...l })) };
+  for (let i = 0; i < N.lv.P; i++) for (let j = 0; j < N.lv.P; j++) pour(N, m.x + i, m.y + j);
+  if (N.shelf.every(c => c.done)) { N.won = true; return N; }           // полка полна — сад закрыт
+  if (N.dark.length) fly(N); else N.sparks = [];
+  if (!N.dark.length) N.sparks = [];                                    // последний фонарь — все погасли
+  for (const l of [...N.late]) if (l.at === N.t) {                      // поздний является после такта:
+    N.late.splice(N.late.indexOf(l), 1);
+    const k = K(l.x, l.y);                                              // залитая заранее клетка или клетка
+    if (N.walls[k] === undefined && !N.sparks.some(s => s.x === l.x && s.y === l.y))
+      N.dark.push(k);                                                   // с искрой стоящего фонаря не даёт
+  }
+  return N;
+}
+
+const won = S => S.won;
+const over = S => S.won || S.sparks.length === 0;
+
+// В ключ идёт всё, от чего зависит будущее. Такт — только пока есть поздние фонари (дальше
+// время на правила не влияет, и лишний такт в ключе ломал бы сходимость перебора).
+const key = S => [
+  S.late.length ? 't' + S.t : '',
+  Object.keys(S.walls).sort().map(k => k + ':' + S.walls[k]).join(';'),
+  S.sparks.map(s => s.n + s.x + ',' + s.y + ',' + s.g).join(';'),
+  S.dark.slice().sort().join(';'), S.lit.slice().sort().join(';'),
+  S.shelf.map(c => (c.done ? 1 : 0)).join(''),
+].join('|');
+
+const LEGEND = 'легенда: . лужайка  # гипс  0-9 фигурка (цифра — сияние)  ф тёмный фонарь  Ф горящий фонарь  а/б/в/к/д искры  * место позднего фонаря';
+function render(S) {
+  const rows = S.lv.map.map((row, y) => [...row].map((ch, x) => {
+    if (ch === ' ') return ' ';
+    const k = K(x, y), sp = S.sparks.find(s => s.x === x && s.y === y);
+    return sp ? sp.n : S.walls[k] !== undefined ? (typeof S.walls[k] === 'number' ? String(S.walls[k]) : '#')
+      : S.dark.includes(k) ? 'ф' : S.lit.includes(k) ? 'Ф'
+      : S.late.some(l => l.x === x && l.y === y) ? '*' : '.';
+  }).join(''));
+  const shelf = S.shelf.map(c => (c.done ? c.need + '✓' : c.need + '·')).join(' ');
+  const sp = S.sparks.map(s => s.n + '=' + s.g).join(' ') || '—';
+  return rows.join('\n') + '\nтакт ' + S.t + ' · полка: ' + shelf + ' · искры: ' + sp +
+    ' · тёмных фонарей: ' + S.dark.length + '\n' + LEGEND;
+}
+
+// Мера из карточки, строка «Ближе к цели»: «фигурки X из K». Тёмные фонари — видимые часы,
+// не мера: их считывает игрок с поля, к очкам близости они не относятся.
+function score(S) { return S.shelf.filter(c => c.done).length; }
+
+module.exports = {
+  levels, init, legal, apply, won, over, key, render, score,
+  moveName: m => `(${m.x},${m.y})`,
+  PARAM: { name: 'сторона заливки', get: lv => lv.P, set: (lv, v) => ({ ...lv, P: v }) },
+  ELEMENTS: [{ name: 'поздний фонарь', strip: lv => ({ ...lv, late: [] }) }],
+};
+const SK = module.exports;
+// ===== mechanics/cast-in-plaster/levels.js — дословно =====
+const EXTRA = (function (module) {
+// Дополнительные уровни «Восторг в гипсе» (этап 6) — сверх трёх из skeleton.js; тот же вид данных, та же логика.
+// Проверяет ведущий: node pipeline2/tools/skeleton_check.js cast-in-plaster --levels mechanics/cast-in-plaster/levels.js → levels.json.
+// Числа уровней — в levels.json; в spec.md эти уровни перечислены идеями. По одной новой идее на уровень.
+module.exports = [
+  // 4. «Третья ширина»: залив — целый квартал 3×3. В квартал искра попадает легко, труд — не замуровать
+  //    лишнего: каждый гипс навсегда снимает фонарь из меню. Обе искры накрывают кварталом ровно в такт
+  //    их первого света (у «к» ближний тёмный — нижний левый, у «д» — нижний правый: порядок решает левее-выше).
+  { id: 'третья ширина', P: 3, shelf: [1, 1], map: ['к.L...д.L', '.........', 'L.L...L..', '.........'] },
+
+  // 5. «Двойной отлив»: двоих — одним квадратом. Гипс по краю отсекает «д» путь к дальнему запасному
+  //    фонарю и заворачивает её назад; обе нужные искры встают в один квадрат 2×2 и застывают разом,
+  //    каждая со своим сиянием (полке всё равно, кто из двоих какую ячейку закроет).
+  { id: 'двойной отлив', P: 2, shelf: [2, 1], map: ['.......L', '........', 'кLLдL...'] },
+
+  // 6. «Две ровно по два»: полка ждёт две фигурки сияния 2 — честный делёж: у каждой своя пара фонарей,
+  //    каждую застыть ровно в её такт. Лишнее сияние не нужно и пропадает вместе с последним фонарем.
+  { id: 'две ровно по два', P: 1, shelf: [2, 2], map: ['аL.L..', '....L.', 'бL.L..'] },
+
+  // 7. «Большая фигурка»: одна искра через четыре фонаря. Сад тесен: ряд искры — тот же ряд, куда ложится
+  //    первый попавшийся гипс, каждый лишний кусок ломает дорожку; застыть в такт четвёртого света,
+  //    пока искра не забрала пятый фонарь и не погасла с ним.
+  { id: 'большая фигурка', P: 1, shelf: [4], map: ['кLLLL.L', '.......', '.......'] },
+
+  // 8. «Расписание»: два поздних фонаря являются по очереди (после такта 2 и такта 3) и оба необходимы:
+  //    без них искра не добирает сияния и гаснет вместе с последним тёмным фонарем. Новое приходит и позже —
+  //    план строится под два прихода сразу.
+  { id: 'расписание', P: 1, shelf: [3], late: [{ x: 2, y: 0, at: 2 }, { x: 3, y: 0, at: 3 }],
+    map: ['......', 'кL..L.', '......'] },
+
+  // 9. «Поворот»: стена не задерживает, а поворачивает. Гипс перед носом закрывает шаг по ряду, и искра
+  //    сходит вниз на соседний фонарь — мимо тёмной обманки, которая остаётся не зажжённой.
+  { id: 'поворот', P: 1, shelf: [2], map: ['к.L..L', '......', '.LL...'] },
+];
+return module.exports;
+})({ exports: {} });
+// ===== prototypes/cast-in-plaster/assets.svg — лист спрайтов целиком внутри файла: страница работает сама, и по file:// тоже =====
+// Координаты спрайтов — в комментарии в начале листа (сетка 128×128, 6 × 5, лист 768 × 640)
+const ASSETS_SVG = "\u003c?xml version=\"1.0\" encoding=\"UTF-8\"?\u003e\n\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"768\" height=\"640\" viewBox=\"0 0 768 640\" role=\"img\" aria-labelledby=\"atlas-title atlas-desc\"\u003e\n\u003ctitle id=\"atlas-title\"\u003eВосторг в гипсе — 30 спрайтов\u003c/title\u003e\n\u003cdesc id=\"atlas-desc\"\u003eЛист 6 на 5 клеток, каждая 128 на 128. Прозрачный фон. Янтарный означает только свет, полученный от зажжённых фонарей.\u003c/desc\u003e\n\u003c!--\nATLAS v1: origin top-left, x rightward, y downward. All coordinates in pixels.\nCanvas 768x640; grid 128x128; 6 columns x 5 rows. No gutters or external dependencies.\nEach symbol is also reusable by id with viewBox 0 0 128 128. Numerals are system Arial.\n00  lawn                     x=  0 y=  0 w=128 h=128 : Лужайка\n01  lantern-dark             x=128 y=  0 w=128 h=128 : Тёмный фонарь\n02  lantern-lit              x=256 y=  0 w=128 h=128 : Горящий фонарь\n03  plaster                  x=384 y=  0 w=128 h=128 : Гипс\n04  lantern-buried-dark      x=512 y=  0 w=128 h=128 : Замурованный тёмный фонарь\n05  lantern-lit-plaster      x=640 y=  0 w=128 h=128 : Горящий фонарь под гипсом\n06  spark-0                  x=  0 y=128 w=128 h=128 : Живая искра, сияние 0\n07  spark-1                  x=128 y=128 w=128 h=128 : Живая искра, сияние 1\n08  spark-2                  x=256 y=128 w=128 h=128 : Живая искра, сияние 2\n09  spark-3                  x=384 y=128 w=128 h=128 : Живая искра, сияние 3\n10  spark-4                  x=512 y=128 w=128 h=128 : Живая искра, сияние 4\n11  figure-0                 x=640 y=128 w=128 h=128 : Гипсовая фигурка, сияние 0\n12  figure-1                 x=  0 y=256 w=128 h=128 : Гипсовая фигурка, сияние 1\n13  figure-2                 x=128 y=256 w=128 h=128 : Гипсовая фигурка, сияние 2\n14  figure-3                 x=256 y=256 w=128 h=128 : Гипсовая фигурка, сияние 3\n15  figure-4                 x=384 y=256 w=128 h=128 : Гипсовая фигурка, сияние 4\n16  shelf-open-1             x=512 y=256 w=128 h=128 : Полка 1, ждёт\n17  shelf-open-2             x=640 y=256 w=128 h=128 : Полка 2, ждёт\n18  shelf-open-3             x=  0 y=384 w=128 h=128 : Полка 3, ждёт\n19  shelf-done-1             x=128 y=384 w=128 h=128 : Полка 1, закрыта\n20  shelf-done-2             x=256 y=384 w=128 h=128 : Полка 2, закрыта\n21  shelf-done-3             x=384 y=384 w=128 h=128 : Полка 3, закрыта\n22  late-lantern             x=512 y=384 w=128 h=128 : Место позднего фонаря\n23  next-step                x=640 y=384 w=128 h=128 : Один шаг полёта\n24  pour-anchor              x=  0 y=512 w=128 h=128 : Левый верхний угол заливки\n25  pour-cell                x=128 y=512 w=128 h=128 : Клетка участка заливки\n26  spark-out                x=256 y=512 w=128 h=128 : Погасшая искра, только для перехода\n27  undo                     x=384 y=512 w=128 h=128 : Отменить\n28  outside-garden           x=512 y=512 w=128 h=128 : Вне сада\n29  route-target             x=640 y=512 w=128 h=128 : Цель полёта\nCOMPOSITING: lawn first; lantern second; spark or figure above it.\nWhen a spark/figure and a lit lantern share a cell, draw the lantern in the\nlower-left 70x70 rectangle and the spark/figure in the upper-right 98x98 rectangle.\nAdd identity letters and due-turn numbers in the renderer, not in the sprite.\nColor contract: amber = acquired lantern light (flame, spark core, stored dots);\nblue = movement prediction; graphite dashed outline = pour footprint;\nall shelf completion marks are sage, never amber. spark-out is a transition\noverlay only: extinguished sparks are removed from settled board states.\nlantern-buried-dark is a pour-transition overlay only; settled state = plaster.\nNo mirroring or rotation of numbered sprites. next-step may be rotated.\n--\u003e\n\u003cdefs\u003e\n\u003csymbol id=\"lawn\" viewBox=\"0 0 128 128\"\u003e\u003crect x=\"5\" y=\"5\" width=\"118\" height=\"118\" rx=\"17\" fill=\"#e2e9df\" stroke=\"#c6d2c4\" stroke-width=\"2\"/\u003e\u003cpath d=\"M21 101 L23 94 M29 102 L34 97 M97 28 L100 21\" fill=\"none\" stroke=\"#c6d2c4\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003c/symbol\u003e\n\u003csymbol id=\"lantern-dark\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M53 26 C53 10 75 10 75 26\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003cpath d=\"M43 30 L85 30 L92 45 L88 100 L40 100 L36 45 Z\" fill=\"#c7d0c8\" stroke=\"#354843\" stroke-width=\"4\" stroke-linejoin=\"round\"/\u003e\u003cpath d=\"M38 45 H90 M47 30 L51 100 M81 30 L77 100\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003cpath d=\"M55 82 H73 M64 82 V71\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003cpath d=\"M55 53 L72 66\" stroke=\"#6b7a73\" stroke-width=\"2\" opacity=\".5\"/\u003e\u003cpath d=\"M42 106 H86\" fill=\"none\" stroke=\"#354843\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003c/symbol\u003e\n\u003csymbol id=\"lantern-lit\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M53 26 C53 10 75 10 75 26\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003cpath d=\"M43 30 L85 30 L92 45 L88 100 L40 100 L36 45 Z\" fill=\"#f2eee2\" stroke=\"#354843\" stroke-width=\"4\" stroke-linejoin=\"round\"/\u003e\u003cpath d=\"M38 45 H90 M47 30 L51 100 M81 30 L77 100\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003cellipse cx=\"64\" cy=\"68\" rx=\"14\" ry=\"23\" fill=\"#f4cc73\" opacity=\".6\"/\u003e\u003cpath d=\"M64 47 C58 58 52 65 55 75 C58 86 73 86 75 75 C77 66 68 60 64 47Z\" fill=\"#d59a35\"/\u003e\u003cpath d=\"M42 106 H86\" fill=\"none\" stroke=\"#354843\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003c/symbol\u003e\n\u003csymbol id=\"plaster\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M12 20 L31 12 L108 15 L116 40 L111 110 L34 115 L13 100Z\" fill=\"#f8f9f6\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003cpath d=\"M23 32 L90 27 M31 93 L101 88 M33 55 L67 51 M85 70 L103 67\" stroke=\"#d7ddd7\" stroke-width=\"4\" stroke-linecap=\"round\"/\u003e\u003c/symbol\u003e\n\u003csymbol id=\"lantern-buried-dark\" viewBox=\"0 0 128 128\"\u003e\u003cg opacity=\".55\"\u003e\u003cpath d=\"M53 26 C53 10 75 10 75 26\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003cpath d=\"M43 30 L85 30 L92 45 L88 100 L40 100 L36 45 Z\" fill=\"#c7d0c8\" stroke=\"#354843\" stroke-width=\"4\" stroke-linejoin=\"round\"/\u003e\u003cpath d=\"M38 45 H90 M47 30 L51 100 M81 30 L77 100\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003cpath d=\"M55 82 H73 M64 82 V71\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003cpath d=\"M55 53 L72 66\" stroke=\"#6b7a73\" stroke-width=\"2\" opacity=\".5\"/\u003e\u003cpath d=\"M42 106 H86\" fill=\"none\" stroke=\"#354843\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003c/g\u003e\u003cpath d=\"M14 62 L43 51 L111 60 L113 110 L17 113 Z\" fill=\"#f8f9f6\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003cpath d=\"M37 73 L89 99 M89 73 L37 99\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003c/symbol\u003e\n\u003csymbol id=\"lantern-lit-plaster\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M53 26 C53 10 75 10 75 26\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003cpath d=\"M43 30 L85 30 L92 45 L88 100 L40 100 L36 45 Z\" fill=\"#f2eee2\" stroke=\"#354843\" stroke-width=\"4\" stroke-linejoin=\"round\"/\u003e\u003cpath d=\"M38 45 H90 M47 30 L51 100 M81 30 L77 100\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003cellipse cx=\"64\" cy=\"68\" rx=\"14\" ry=\"23\" fill=\"#f4cc73\" opacity=\".6\"/\u003e\u003cpath d=\"M64 47 C58 58 52 65 55 75 C58 86 73 86 75 75 C77 66 68 60 64 47Z\" fill=\"#d59a35\"/\u003e\u003cpath d=\"M42 106 H86\" fill=\"none\" stroke=\"#354843\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003cpath d=\"M13 82 L36 76 L45 91 L86 92 L98 76 L115 85 L111 114 L17 114 Z\" fill=\"#f8f9f6\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003c/symbol\u003e\n\u003csymbol id=\"spark-0\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M21 68 Q8 56 22 45 M30 34 Q24 21 34 18 M99 50 Q113 55 106 67\" fill=\"none\" stroke=\"#497568\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003cpath d=\"M64 17 C63 38 91 38 93 58 C96 76 78 92 60 91 C39 90 26 76 31 60 C35 48 53 45 64 17 Z\" fill=\"#f2f7f1\" stroke=\"#497568\" stroke-width=\"4\" stroke-linejoin=\"round\"/\u003e\u003cpath d=\"M62 38 C61 49 76 50 76 62 C76 73 61 80 50 72 C43 65 51 55 62 38 Z\" fill=\"#d3e2d7\"/\u003e\u003ccircle cx=\"91\" cy=\"91\" r=\"23\" fill=\"#f5f6f1\" stroke=\"#497568\" stroke-width=\"3\"/\u003e\u003ctext x=\"91\" y=\"101\" text-anchor=\"middle\" font-family=\"Arial,sans-serif\" font-size=\"32\" font-weight=\"700\" fill=\"#354843\"\u003e0\u003c/text\u003e\u003c/symbol\u003e\n\u003csymbol id=\"spark-1\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M21 68 Q8 56 22 45 M30 34 Q24 21 34 18 M99 50 Q113 55 106 67\" fill=\"none\" stroke=\"#497568\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003cpath d=\"M64 17 C63 38 91 38 93 58 C96 76 78 92 60 91 C39 90 26 76 31 60 C35 48 53 45 64 17 Z\" fill=\"#f2f7f1\" stroke=\"#497568\" stroke-width=\"4\" stroke-linejoin=\"round\"/\u003e\u003cpath d=\"M62 38 C61 49 76 50 76 62 C76 73 61 80 50 72 C43 65 51 55 62 38 Z\" fill=\"#f4cc73\"/\u003e\u003ccircle cx=\"48\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"91\" cy=\"91\" r=\"23\" fill=\"#f5f6f1\" stroke=\"#497568\" stroke-width=\"3\"/\u003e\u003ctext x=\"91\" y=\"101\" text-anchor=\"middle\" font-family=\"Arial,sans-serif\" font-size=\"32\" font-weight=\"700\" fill=\"#354843\"\u003e1\u003c/text\u003e\u003c/symbol\u003e\n\u003csymbol id=\"spark-2\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M21 68 Q8 56 22 45 M30 34 Q24 21 34 18 M99 50 Q113 55 106 67\" fill=\"none\" stroke=\"#497568\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003cpath d=\"M64 17 C63 38 91 38 93 58 C96 76 78 92 60 91 C39 90 26 76 31 60 C35 48 53 45 64 17 Z\" fill=\"#f2f7f1\" stroke=\"#497568\" stroke-width=\"4\" stroke-linejoin=\"round\"/\u003e\u003cpath d=\"M62 38 C61 49 76 50 76 62 C76 73 61 80 50 72 C43 65 51 55 62 38 Z\" fill=\"#f4cc73\"/\u003e\u003ccircle cx=\"42.5\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"53.5\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"91\" cy=\"91\" r=\"23\" fill=\"#f5f6f1\" stroke=\"#497568\" stroke-width=\"3\"/\u003e\u003ctext x=\"91\" y=\"101\" text-anchor=\"middle\" font-family=\"Arial,sans-serif\" font-size=\"32\" font-weight=\"700\" fill=\"#354843\"\u003e2\u003c/text\u003e\u003c/symbol\u003e\n\u003csymbol id=\"spark-3\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M21 68 Q8 56 22 45 M30 34 Q24 21 34 18 M99 50 Q113 55 106 67\" fill=\"none\" stroke=\"#497568\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003cpath d=\"M64 17 C63 38 91 38 93 58 C96 76 78 92 60 91 C39 90 26 76 31 60 C35 48 53 45 64 17 Z\" fill=\"#f2f7f1\" stroke=\"#497568\" stroke-width=\"4\" stroke-linejoin=\"round\"/\u003e\u003cpath d=\"M62 38 C61 49 76 50 76 62 C76 73 61 80 50 72 C43 65 51 55 62 38 Z\" fill=\"#f4cc73\"/\u003e\u003ccircle cx=\"37\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"48\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"59\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"91\" cy=\"91\" r=\"23\" fill=\"#f5f6f1\" stroke=\"#497568\" stroke-width=\"3\"/\u003e\u003ctext x=\"91\" y=\"101\" text-anchor=\"middle\" font-family=\"Arial,sans-serif\" font-size=\"32\" font-weight=\"700\" fill=\"#354843\"\u003e3\u003c/text\u003e\u003c/symbol\u003e\n\u003csymbol id=\"spark-4\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M21 68 Q8 56 22 45 M30 34 Q24 21 34 18 M99 50 Q113 55 106 67\" fill=\"none\" stroke=\"#497568\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003cpath d=\"M64 17 C63 38 91 38 93 58 C96 76 78 92 60 91 C39 90 26 76 31 60 C35 48 53 45 64 17 Z\" fill=\"#f2f7f1\" stroke=\"#497568\" stroke-width=\"4\" stroke-linejoin=\"round\"/\u003e\u003cpath d=\"M62 38 C61 49 76 50 76 62 C76 73 61 80 50 72 C43 65 51 55 62 38 Z\" fill=\"#f4cc73\"/\u003e\u003ccircle cx=\"31.5\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"42.5\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"53.5\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"64.5\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"91\" cy=\"91\" r=\"23\" fill=\"#f5f6f1\" stroke=\"#497568\" stroke-width=\"3\"/\u003e\u003ctext x=\"91\" y=\"101\" text-anchor=\"middle\" font-family=\"Arial,sans-serif\" font-size=\"32\" font-weight=\"700\" fill=\"#354843\"\u003e4\u003c/text\u003e\u003c/symbol\u003e\n\u003csymbol id=\"figure-0\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M61 21 L77 39 L91 49 L85 73 L72 88 L73 98 L40 98 L43 85 L31 69 L37 48 L53 39 Z\" fill=\"#f8f9f6\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linejoin=\"round\"/\u003e\u003cpath d=\"M61 21 L59 55 L37 48 M59 55 L85 73 M59 55 L43 85\" fill=\"none\" stroke=\"#d7ddd7\" stroke-width=\"3\"/\u003e\u003cpath d=\"M32 98 H81 L88 111 H25 Z\" fill=\"#d7ddd7\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003ccircle cx=\"91\" cy=\"91\" r=\"23\" fill=\"#f8f9f6\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003ctext x=\"91\" y=\"101\" text-anchor=\"middle\" font-family=\"Arial,sans-serif\" font-size=\"32\" font-weight=\"700\" fill=\"#354843\"\u003e0\u003c/text\u003e\u003c/symbol\u003e\n\u003csymbol id=\"figure-1\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M61 21 L77 39 L91 49 L85 73 L72 88 L73 98 L40 98 L43 85 L31 69 L37 48 L53 39 Z\" fill=\"#f8f9f6\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linejoin=\"round\"/\u003e\u003cpath d=\"M61 21 L59 55 L37 48 M59 55 L85 73 M59 55 L43 85\" fill=\"none\" stroke=\"#d7ddd7\" stroke-width=\"3\"/\u003e\u003cpath d=\"M32 98 H81 L88 111 H25 Z\" fill=\"#d7ddd7\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003ccircle cx=\"48\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"91\" cy=\"91\" r=\"23\" fill=\"#f8f9f6\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003ctext x=\"91\" y=\"101\" text-anchor=\"middle\" font-family=\"Arial,sans-serif\" font-size=\"32\" font-weight=\"700\" fill=\"#354843\"\u003e1\u003c/text\u003e\u003c/symbol\u003e\n\u003csymbol id=\"figure-2\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M61 21 L77 39 L91 49 L85 73 L72 88 L73 98 L40 98 L43 85 L31 69 L37 48 L53 39 Z\" fill=\"#f8f9f6\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linejoin=\"round\"/\u003e\u003cpath d=\"M61 21 L59 55 L37 48 M59 55 L85 73 M59 55 L43 85\" fill=\"none\" stroke=\"#d7ddd7\" stroke-width=\"3\"/\u003e\u003cpath d=\"M32 98 H81 L88 111 H25 Z\" fill=\"#d7ddd7\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003ccircle cx=\"42.5\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"53.5\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"91\" cy=\"91\" r=\"23\" fill=\"#f8f9f6\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003ctext x=\"91\" y=\"101\" text-anchor=\"middle\" font-family=\"Arial,sans-serif\" font-size=\"32\" font-weight=\"700\" fill=\"#354843\"\u003e2\u003c/text\u003e\u003c/symbol\u003e\n\u003csymbol id=\"figure-3\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M61 21 L77 39 L91 49 L85 73 L72 88 L73 98 L40 98 L43 85 L31 69 L37 48 L53 39 Z\" fill=\"#f8f9f6\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linejoin=\"round\"/\u003e\u003cpath d=\"M61 21 L59 55 L37 48 M59 55 L85 73 M59 55 L43 85\" fill=\"none\" stroke=\"#d7ddd7\" stroke-width=\"3\"/\u003e\u003cpath d=\"M32 98 H81 L88 111 H25 Z\" fill=\"#d7ddd7\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003ccircle cx=\"37\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"48\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"59\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"91\" cy=\"91\" r=\"23\" fill=\"#f8f9f6\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003ctext x=\"91\" y=\"101\" text-anchor=\"middle\" font-family=\"Arial,sans-serif\" font-size=\"32\" font-weight=\"700\" fill=\"#354843\"\u003e3\u003c/text\u003e\u003c/symbol\u003e\n\u003csymbol id=\"figure-4\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M61 21 L77 39 L91 49 L85 73 L72 88 L73 98 L40 98 L43 85 L31 69 L37 48 L53 39 Z\" fill=\"#f8f9f6\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linejoin=\"round\"/\u003e\u003cpath d=\"M61 21 L59 55 L37 48 M59 55 L85 73 M59 55 L43 85\" fill=\"none\" stroke=\"#d7ddd7\" stroke-width=\"3\"/\u003e\u003cpath d=\"M32 98 H81 L88 111 H25 Z\" fill=\"#d7ddd7\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003ccircle cx=\"31.5\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"42.5\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"53.5\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"64.5\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"91\" cy=\"91\" r=\"23\" fill=\"#f8f9f6\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003ctext x=\"91\" y=\"101\" text-anchor=\"middle\" font-family=\"Arial,sans-serif\" font-size=\"32\" font-weight=\"700\" fill=\"#354843\"\u003e4\u003c/text\u003e\u003c/symbol\u003e\n\u003csymbol id=\"shelf-open-1\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M18 18 H110 V109 H18 Z\" fill=\"#f2f4ee\" stroke=\"#6b7a73\" stroke-width=\"3\" stroke-dasharray=\"7 6\"/\u003e\u003cpath d=\"M62 34 L74 50 L81 70 L72 85 H45 L39 69 L48 50Z\" fill=\"none\" stroke=\"#c6d2c4\" stroke-width=\"3\"/\u003e\u003ctext x=\"64\" y=\"74\" text-anchor=\"middle\" font-family=\"Arial,sans-serif\" font-size=\"31\" fill=\"#354843\"\u003e1\u003c/text\u003e\u003cpath d=\"M12 114 H116\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003c/symbol\u003e\n\u003csymbol id=\"shelf-open-2\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M18 18 H110 V109 H18 Z\" fill=\"#f2f4ee\" stroke=\"#6b7a73\" stroke-width=\"3\" stroke-dasharray=\"7 6\"/\u003e\u003cpath d=\"M62 34 L74 50 L81 70 L72 85 H45 L39 69 L48 50Z\" fill=\"none\" stroke=\"#c6d2c4\" stroke-width=\"3\"/\u003e\u003ctext x=\"64\" y=\"74\" text-anchor=\"middle\" font-family=\"Arial,sans-serif\" font-size=\"31\" fill=\"#354843\"\u003e2\u003c/text\u003e\u003cpath d=\"M12 114 H116\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003c/symbol\u003e\n\u003csymbol id=\"shelf-open-3\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M18 18 H110 V109 H18 Z\" fill=\"#f2f4ee\" stroke=\"#6b7a73\" stroke-width=\"3\" stroke-dasharray=\"7 6\"/\u003e\u003cpath d=\"M62 34 L74 50 L81 70 L72 85 H45 L39 69 L48 50Z\" fill=\"none\" stroke=\"#c6d2c4\" stroke-width=\"3\"/\u003e\u003ctext x=\"64\" y=\"74\" text-anchor=\"middle\" font-family=\"Arial,sans-serif\" font-size=\"31\" fill=\"#354843\"\u003e3\u003c/text\u003e\u003cpath d=\"M12 114 H116\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003c/symbol\u003e\n\u003csymbol id=\"shelf-done-1\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M18 18 H110 V109 H18 Z\" fill=\"#e0e8df\" stroke=\"#6b7a73\" stroke-width=\"3\" /\u003e\u003cg transform=\"translate(17 9) scale(.68)\"\u003e\u003cpath d=\"M61 21 L77 39 L91 49 L85 73 L72 88 L73 98 L40 98 L43 85 L31 69 L37 48 L53 39 Z\" fill=\"#f8f9f6\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linejoin=\"round\"/\u003e\u003cpath d=\"M61 21 L59 55 L37 48 M59 55 L85 73 M59 55 L43 85\" fill=\"none\" stroke=\"#d7ddd7\" stroke-width=\"3\"/\u003e\u003cpath d=\"M32 98 H81 L88 111 H25 Z\" fill=\"#d7ddd7\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003ccircle cx=\"48\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"91\" cy=\"91\" r=\"23\" fill=\"#f8f9f6\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003ctext x=\"91\" y=\"101\" text-anchor=\"middle\" font-family=\"Arial,sans-serif\" font-size=\"32\" font-weight=\"700\" fill=\"#354843\"\u003e1\u003c/text\u003e\u003c/g\u003e\u003cpath d=\"M86 93 L94 101 L109 83\" fill=\"none\" stroke=\"#497568\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003cpath d=\"M12 114 H116\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003c/symbol\u003e\n\u003csymbol id=\"shelf-done-2\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M18 18 H110 V109 H18 Z\" fill=\"#e0e8df\" stroke=\"#6b7a73\" stroke-width=\"3\" /\u003e\u003cg transform=\"translate(17 9) scale(.68)\"\u003e\u003cpath d=\"M61 21 L77 39 L91 49 L85 73 L72 88 L73 98 L40 98 L43 85 L31 69 L37 48 L53 39 Z\" fill=\"#f8f9f6\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linejoin=\"round\"/\u003e\u003cpath d=\"M61 21 L59 55 L37 48 M59 55 L85 73 M59 55 L43 85\" fill=\"none\" stroke=\"#d7ddd7\" stroke-width=\"3\"/\u003e\u003cpath d=\"M32 98 H81 L88 111 H25 Z\" fill=\"#d7ddd7\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003ccircle cx=\"42.5\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"53.5\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"91\" cy=\"91\" r=\"23\" fill=\"#f8f9f6\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003ctext x=\"91\" y=\"101\" text-anchor=\"middle\" font-family=\"Arial,sans-serif\" font-size=\"32\" font-weight=\"700\" fill=\"#354843\"\u003e2\u003c/text\u003e\u003c/g\u003e\u003cpath d=\"M86 93 L94 101 L109 83\" fill=\"none\" stroke=\"#497568\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003cpath d=\"M12 114 H116\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003c/symbol\u003e\n\u003csymbol id=\"shelf-done-3\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M18 18 H110 V109 H18 Z\" fill=\"#e0e8df\" stroke=\"#6b7a73\" stroke-width=\"3\" /\u003e\u003cg transform=\"translate(17 9) scale(.68)\"\u003e\u003cpath d=\"M61 21 L77 39 L91 49 L85 73 L72 88 L73 98 L40 98 L43 85 L31 69 L37 48 L53 39 Z\" fill=\"#f8f9f6\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linejoin=\"round\"/\u003e\u003cpath d=\"M61 21 L59 55 L37 48 M59 55 L85 73 M59 55 L43 85\" fill=\"none\" stroke=\"#d7ddd7\" stroke-width=\"3\"/\u003e\u003cpath d=\"M32 98 H81 L88 111 H25 Z\" fill=\"#d7ddd7\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003ccircle cx=\"37\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"48\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"59\" cy=\"78\" r=\"3.7\" fill=\"#d59a35\"/\u003e\u003ccircle cx=\"91\" cy=\"91\" r=\"23\" fill=\"#f8f9f6\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003ctext x=\"91\" y=\"101\" text-anchor=\"middle\" font-family=\"Arial,sans-serif\" font-size=\"32\" font-weight=\"700\" fill=\"#354843\"\u003e3\u003c/text\u003e\u003c/g\u003e\u003cpath d=\"M86 93 L94 101 L109 83\" fill=\"none\" stroke=\"#497568\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003cpath d=\"M12 114 H116\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003c/symbol\u003e\n\u003csymbol id=\"late-lantern\" viewBox=\"0 0 128 128\"\u003e\u003crect x=\"19\" y=\"18\" width=\"90\" height=\"94\" rx=\"12\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"3\" stroke-dasharray=\"6 6\"/\u003e\u003cg transform=\"translate(26 20) scale(.6)\" opacity=\".6\"\u003e\u003cpath d=\"M53 26 C53 10 75 10 75 26\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003cpath d=\"M43 30 L85 30 L92 45 L88 100 L40 100 L36 45 Z\" fill=\"#c7d0c8\" stroke=\"#354843\" stroke-width=\"4\" stroke-linejoin=\"round\"/\u003e\u003cpath d=\"M38 45 H90 M47 30 L51 100 M81 30 L77 100\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003cpath d=\"M55 82 H73 M64 82 V71\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003cpath d=\"M55 53 L72 66\" stroke=\"#6b7a73\" stroke-width=\"2\" opacity=\".5\"/\u003e\u003cpath d=\"M42 106 H86\" fill=\"none\" stroke=\"#354843\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003c/g\u003e\u003ccircle cx=\"94\" cy=\"95\" r=\"18\" fill=\"#f5f6f1\" stroke=\"#6b7a73\" stroke-width=\"3\"/\u003e\u003cpath d=\"M94 83 V95 L103 99\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003c/symbol\u003e\n\u003csymbol id=\"next-step\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M18 64 H104 M88 46 L106 64 L88 82\" fill=\"none\" stroke=\"#527e96\" stroke-width=\"5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003c/symbol\u003e\n\u003csymbol id=\"pour-anchor\" viewBox=\"0 0 128 128\"\u003e\u003crect x=\"9\" y=\"9\" width=\"110\" height=\"110\" rx=\"14\" fill=\"none\" stroke=\"#354843\" stroke-width=\"4\" stroke-dasharray=\"9 5\"/\u003e\u003cpath d=\"M14 42 V14 H42\" fill=\"none\" stroke=\"#354843\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003c/symbol\u003e\n\u003csymbol id=\"pour-cell\" viewBox=\"0 0 128 128\"\u003e\u003crect x=\"9\" y=\"9\" width=\"110\" height=\"110\" rx=\"14\" fill=\"none\" stroke=\"#354843\" stroke-width=\"3\" stroke-dasharray=\"9 5\"/\u003e\u003cpath d=\"M23 107 L39 91 M60 107 L76 91 M97 107 L110 94\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003c/symbol\u003e\n\u003csymbol id=\"spark-out\" viewBox=\"0 0 128 128\"\u003e\u003cg opacity=\".35\"\u003e\u003cpath d=\"M21 68 Q8 56 22 45 M30 34 Q24 21 34 18 M99 50 Q113 55 106 67\" fill=\"none\" stroke=\"#497568\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003cpath d=\"M64 17 C63 38 91 38 93 58 C96 76 78 92 60 91 C39 90 26 76 31 60 C35 48 53 45 64 17 Z\" fill=\"#f2f7f1\" stroke=\"#497568\" stroke-width=\"4\" stroke-linejoin=\"round\"/\u003e\u003cpath d=\"M62 38 C61 49 76 50 76 62 C76 73 61 80 50 72 C43 65 51 55 62 38 Z\" fill=\"#d3e2d7\"/\u003e\u003ccircle cx=\"91\" cy=\"91\" r=\"23\" fill=\"#f5f6f1\" stroke=\"#497568\" stroke-width=\"3\"/\u003e\u003ctext x=\"91\" y=\"101\" text-anchor=\"middle\" font-family=\"Arial,sans-serif\" font-size=\"32\" font-weight=\"700\" fill=\"#354843\"\u003e0\u003c/text\u003e\u003c/g\u003e\u003cpath d=\"M30 105 L105 30\" fill=\"none\" stroke=\"#6b7a73\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003c/symbol\u003e\n\u003csymbol id=\"undo\" viewBox=\"0 0 128 128\"\u003e\u003cpath d=\"M37 40 C104 16 119 95 61 103 M37 40 H67 M37 40 V70\" fill=\"none\" stroke=\"#354843\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003c/symbol\u003e\n\u003csymbol id=\"outside-garden\" viewBox=\"0 0 128 128\"\u003e\u003crect x=\"5\" y=\"5\" width=\"118\" height=\"118\" rx=\"17\" fill=\"#eef0ea\"/\u003e\u003cpath d=\"M25 103 L103 25 M25 70 L70 25 M58 103 L103 58\" fill=\"none\" stroke=\"#d7ddd7\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /\u003e\u003c/symbol\u003e\n\u003csymbol id=\"route-target\" viewBox=\"0 0 128 128\"\u003e\u003ccircle cx=\"64\" cy=\"64\" r=\"49\" fill=\"none\" stroke=\"#527e96\" stroke-width=\"3\" stroke-dasharray=\"5 6\"/\u003e\u003c/symbol\u003e\n\u003c/defs\u003e\n\u003cuse href=\"#lawn\" x=\"0\" y=\"0\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#lantern-dark\" x=\"128\" y=\"0\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#lantern-lit\" x=\"256\" y=\"0\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#plaster\" x=\"384\" y=\"0\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#lantern-buried-dark\" x=\"512\" y=\"0\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#lantern-lit-plaster\" x=\"640\" y=\"0\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#spark-0\" x=\"0\" y=\"128\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#spark-1\" x=\"128\" y=\"128\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#spark-2\" x=\"256\" y=\"128\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#spark-3\" x=\"384\" y=\"128\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#spark-4\" x=\"512\" y=\"128\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#figure-0\" x=\"640\" y=\"128\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#figure-1\" x=\"0\" y=\"256\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#figure-2\" x=\"128\" y=\"256\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#figure-3\" x=\"256\" y=\"256\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#figure-4\" x=\"384\" y=\"256\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#shelf-open-1\" x=\"512\" y=\"256\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#shelf-open-2\" x=\"640\" y=\"256\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#shelf-open-3\" x=\"0\" y=\"384\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#shelf-done-1\" x=\"128\" y=\"384\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#shelf-done-2\" x=\"256\" y=\"384\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#shelf-done-3\" x=\"384\" y=\"384\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#late-lantern\" x=\"512\" y=\"384\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#next-step\" x=\"640\" y=\"384\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#pour-anchor\" x=\"0\" y=\"512\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#pour-cell\" x=\"128\" y=\"512\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#spark-out\" x=\"256\" y=\"512\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#undo\" x=\"384\" y=\"512\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#outside-garden\" x=\"512\" y=\"512\" width=\"128\" height=\"128\"/\u003e\n\u003cuse href=\"#route-target\" x=\"640\" y=\"512\" width=\"128\" height=\"128\"/\u003e\n\u003c/svg\u003e\n";
+
+// ===== Производные положения, прогноз словами — по правилу спеки, из данных скелета =====
+const lost = S => over(S) && !won(S);                                   // искр не осталось, полка не полна
+const empties = S => S.shelf.filter(c => !c.done);
+const sumG = S => S.sparks.reduce((a, s) => a + s.g, 0);
+const needSum = S => empties(S).reduce((a, c) => a + c.need, 0);
+// пустым ячейкам должно хватать тёмных фонарей и искр — иначе полку не собрать (знак будущей отмотки)
+const shortDark = S => !won(S) && S.dark.length < needSum(S) - sumG(S);
+const shortSparks = S => !won(S) && S.sparks.length < empties(S).length;
+const doomed = S => !won(S) && S.sparks.length > 0 && (shortDark(S) || shortSparks(S));
+const cloneS = S => ({ ...S, dark: [...S.dark], lit: [...S.lit], walls: { ...S.walls }, sparks: S.sparks.map(s => ({ ...s })), shelf: S.shelf.map(c => ({ ...c })), late: S.late.map(l => ({ ...l })) });
+// такт без заливки — куда полетят искры, если не лить на их пути
+const tickOnly = S => { if (!S.dark.length) return { ...cloneS(S), sparks: [] }; const T = cloneS(S); fly(T); return T; };
+const sameXY = (a, b) => a.x === b.x && a.y === b.y;
+const normMove = m => Array.isArray(m) ? { x: m[0], y: m[1] } : (m && typeof m.x === 'number' && typeof m.y === 'number') ? { x: m.x, y: m.y } : null;
+const upper = n => n.toUpperCase();
+const fmt = p => '(' + p[0] + ',' + p[1] + ')';
+const plural = (n, one, few, many) => n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many);
+// цель искры — как в fly скелета: ближайший тёмный, поровну — левее, затем выше
+const targetOf = (dark, x, y) => dark.map(k => { const [tx, ty] = xy(k); return { x: tx, y: ty, d: Math.abs(tx - x) + Math.abs(ty - y) }; }).sort((a, b) => a.d - b.d || a.x - b.x || a.y - b.y)[0];
+// что изменилось за ход S → N
+function diff(S, N) {
+  const frozen = S.sparks.filter(s => !N.sparks.some(q => q.n === s.n) && typeof N.walls[K(s.x, s.y)] === 'number').map(s => ({ n: s.n, g: s.g, x: s.x, y: s.y }));
+  const out = S.sparks.filter(s => !N.sparks.some(q => q.n === s.n) && !frozen.some(f => f.n === s.n)).map(s => ({ n: s.n, g: s.g, x: s.x, y: s.y, why: S.dark.some(k => N.dark.includes(k) || N.lit.includes(k)) ? 'нет шага' : 'не осталось тёмных фонарей' }));
+  const litUp = S.sparks.filter(s => N.sparks.some(q => q.n === s.n && q.g > s.g)).map(s => { const q = N.sparks.find(q => q.n === s.n); return { n: s.n, g0: s.g, g1: q.g, x: q.x, y: q.y }; });
+  const buried = S.dark.filter(k => !N.dark.includes(k) && !N.lit.includes(k)).map(k => xy(k));
+  const moved = S.sparks.filter(s => N.sparks.some(q => q.n === s.n && !sameXY(q, s))).map(s => { const q = N.sparks.find(q => q.n === s.n); return { n: s.n, from: [s.x, s.y], to: [q.x, q.y], g: q.g }; });
+  return { frozen, out, litUp, buried, moved, won: won(N), lost: lost(N), shortDark: shortDark(N), shortSparks: shortSparks(N) };
+}
+// сияние g1 — ждёт ли его пустая ячейка; иначе — проскакивает ли искра нужное g0
+function shineNote(S, g0, g1) {
+  const E = empties(S);
+  if (E.some(c => c.need === g1)) return ' — нужное сияние';
+  if (E.some(c => c.need === g0)) return ' — проскочит нужное ' + g0;
+  return '';
+}
+function lossWhy(S, N) {
+  const d = diff(S, N), parts = [];
+  const fz = d.frozen.map(f => upper(f.n) + ' застыла с ' + f.g), ou = d.out.map(o => upper(o.n) + ' погасла (' + o.why + ')');
+  if (fz.length || ou.length) parts.push('искры кончились: ' + fz.concat(ou).join(', '));
+  if (d.buried.length) parts.push('замурован ' + plural(d.buried.length, 'фонарь', 'фонаря', 'фонарей') + ' ' + d.buried.map(fmt).join(' '));
+  parts.push('осталось: живых искр ' + N.sparks.length + ', пустых ячеек ' + empties(N).length + ', тёмных ' + N.dark.length);
+  return parts.join('; ');
+}
+// следующий такт без заливки — словами (для строки состояния)
+function idleCaption(S) {
+  const T = tickOnly(S), parts = [], E = empties(S);
+  for (const s of S.sparks) {
+    const q = T.sparks.find(q => q.n === s.n);
+    if (!q) parts.push(upper(s.n) + (E.some(c => c.need === s.g) ? ' с нужным сиянием ' + s.g : '') + ' погаснет (' + (S.dark.length ? 'нет шага' : 'не осталось тёмных') + ')');
+    else if (q.g > s.g) parts.push(upper(s.n) + ' станет ' + q.g + shineNote(S, s.g, q.g));
+    else if (E.some(c => c.need === s.g)) parts.push(upper(s.n) + ' с нужным сиянием ' + s.g);
+  }
+  return parts.join(' · ');
+}
+// что сделает заливка m — словами
+function pourCaption(S, N, T, m) {
+  const d = diff(S, N), parts = [], P = S.lv.P;
+  const head = 'Залить ' + SK.moveName(m) + (P > 1 ? ' (' + plural(P * P, 'клетка', 'клетки', 'клеток') + ')' : '');
+  if (d.frozen.length) parts.push(d.frozen.map(f => upper(f.n) + ' застынет с ' + f.g + (empties(S).some(c => c.need === f.g) ? ' — закроет ячейку' : ' — такого сияния полка не ждёт')).join(', '));
+  if (d.buried.length) parts.push('замурует ' + plural(d.buried.length, 'тёмный фонарь', 'тёмных фонаря', 'тёмных фонарей') + (d.buried.length === 1 ? ' ' + fmt(d.buried[0]) : ''));
+  const cut = S.sparks.filter(s => { const q = N.sparks.find(q => q.n === s.n), t = T.sparks.find(t => t.n === s.n); return q && t && !sameXY(q, t); });
+  if (cut.length) parts.push('путь ' + cut.map(s => upper(s.n)).join(', ') + ' перерублен');
+  if (d.out.length) parts.push(d.out.map(o => upper(o.n)).join(', ') + ' погаснет');
+  d.litUp.forEach(l => parts.push(upper(l.n) + ' станет ' + l.g1 + shineNote(S, l.g0, l.g1)));
+  const keep = N.sparks.filter(q => !d.litUp.some(l => l.n === q.n) && empties(S).some(c => c.need === q.g));
+  if (keep.length) parts.push(keep.map(q => upper(q.n) + ' останется с нужным ' + q.g).join(', '));
+  if (d.won) parts.push('полка полна'); else if (d.lost) parts.push('полку не собрать');
+  else if (d.shortDark) parts.push('полке не хватит тёмных фонарей'); else if (d.shortSparks) parts.push('полке не хватит искр');
+  return head + ': ' + parts.join(' · ');
+}
+
+
+// ===== Партия, журнал плейтеста и хук window.CAST_IN_PLASTER — без экрана =====
+main();
+
+function main() {
+  const ALL = SK.levels.concat(EXTRA);
+  const TITLE = ['Окно сияния', 'Стена-задержка', 'Квадрат ловит всех', 'Третья ширина', 'Двойной отлив', 'Две ровно по два', 'Большая фигурка', 'Расписание', 'Поворот'];
+  // par и планы — из skeleton.json и levels.json (skeleton_check 2); имена ходов — moveName скелета
+  const REPORT = [
+    { par: 4, plan: ['(4,0)', '(0,0)', '(3,1)', '(3,0)'] },
+    { par: 5, plan: ['(1,1)', '(1,0)', '(3,0)', '(2,1)', '(4,2)'] },
+    { par: 4, plan: ['(5,0)', '(1,1)', '(4,1)', '(3,0)'] },
+    { par: 4, plan: ['(3,0)', '(1,0)', '(0,0)', '(6,0)'] },
+    { par: 4, plan: ['(0,0)', '(4,0)', '(6,1)', '(3,1)'] },
+    { par: 5, plan: ['(4,0)', '(0,0)', '(5,0)', '(3,0)', '(4,2)'] },
+    { par: 5, plan: ['(5,0)', '(0,0)', '(0,1)', '(1,1)', '(4,0)'] },
+    { par: 5, plan: ['(0,0)', '(1,0)', '(4,0)', '(5,0)', '(3,0)'] },
+    { par: 5, plan: ['(1,0)', '(0,0)', '(3,0)', '(4,0)', '(2,2)'] },
+  ];
+  const now = () => Date.now();
+  // журнал плейтеста — по уровню: время до первой победы, ходы, отмены (какой ход и зачем), рестарты, провалы (на каком ходу и почему),
+  // касания мимо (фонари, гипс, фигурки — риск 5 спеки), подсказки (смотрят ли путь искр до нажатия: удержание пальца или наведение мыши)
+  const G = { level: 1, cur: init(ALL[0]), hist: [], preview: null, view: null, on: null, modal: false, peek: false, ALL, TITLE,
+    log: ALL.map((lv, i) => ({ n: i + 1, id: lv.id, loaded: false, moves: 0, movesAtWin: null, undos: 0, undoLost: 0, undoDoomed: 0, undoWin: 0, undoPlain: 0, undoList: [],
+      restarts: 0, losses: [], dooms: [], miss: { lantern: 0, plaster: 0, figure: 0, outside: 0, lawn: 0 }, previews: 0, peeks: 0, won: false, winMs: null, accumMs: 0, sinceMs: null, seq: [] })) };
+  // время уровня идёт, только пока страница видима и журнал не открыт
+  const active = () => (typeof document === 'undefined' || !document.hidden) && !G.modal;
+  const elapsed = r => r.accumMs + (r.sinceMs != null ? now() - r.sinceMs : 0);
+  const pause = r => { if (r.sinceMs != null) { r.accumMs += now() - r.sinceMs; r.sinceMs = null; } };
+  const resume = r => { if (r.sinceMs == null && active()) r.sinceMs = now(); };
+  G.pause = pause; G.resume = resume;
+  const emit = () => { if (G.on) G.on(); };
+
+  const state = () => {
+    const S = G.cur;
+    return { level: G.level, id: S.lv.id, title: TITLE[G.level - 1], intro: !!S.lv.intro, t: S.t, P: S.lv.P,
+      map: S.lv.map.slice(), w: S.lv.map[0].length, h: S.lv.map.length, garden: SK.render(S).split('\n').slice(0, S.lv.map.length),
+      sparks: S.sparks.map(s => ({ n: s.n, name: upper(s.n), x: s.x, y: s.y, g: s.g })),
+      dark: S.dark.map(k => xy(k)), lit: S.lit.map(k => xy(k)), walls: Object.assign({}, S.walls),
+      figures: S.shelf.filter(c => c.done).length, K: S.shelf.length, shelf: S.shelf.map(c => ({ need: c.need, done: c.done })),
+      late: S.late.map(l => ({ x: l.x, y: l.y, at: l.at })), darkLeft: S.dark.length,
+      won: won(S), lost: lost(S), over: over(S), doomed: doomed(S), shortDark: shortDark(S), shortSparks: shortSparks(S) };
+  };
+
+  function journalText() {
+    const secs = ms => { const s = Math.round(ms / 1000); return s < 60 ? s + ' с' : Math.floor(s / 60) + ' мин ' + String(s % 60).padStart(2, '0') + ' с'; };
+    const L = ['Восторг в гипсе — журнал плейтеста, ' + new Date().toLocaleString('ru-RU')];
+    G.log.forEach((r, i) => {
+      if (!r.loaded) { L.push('Уровень ' + r.n + ' «' + r.id + '»: не начат'); return; }
+      const head = r.won ? 'первая победа за ' + secs(r.winMs) + ' · ходов до победы ' + r.movesAtWin : 'победы нет · на уровне ' + secs(elapsed(r));
+      const m = r.miss;
+      L.push('Уровень ' + r.n + ' «' + r.id + '»' + (G.ALL[i].intro ? ' (вводный)' : '') + ': ' + head + ' · ходы ' + r.moves +
+        ' · отмены ' + r.undos + ' (после проигрыша ' + r.undoLost + ', по знаку будущей отмотки ' + r.undoDoomed + ', после победы ' + r.undoWin + ', обычных ' + r.undoPlain + ')' +
+        ' · рестарты ' + r.restarts + ' · провалы ' + r.losses.length + (r.losses.length ? ' (' + r.losses.map(x => 'ход ' + x.t + ' ' + x.name + ': ' + x.why).join('; ') + ')' : '') +
+        ' · знаки будущей отмотки ' + r.dooms.length + (r.dooms.length ? ' (' + r.dooms.map(x => 'ход ' + x.t + ' ' + x.name + ': ' + x.why).join('; ') + ')' : '') +
+        ' · касания мимо ' + (m.lantern + m.plaster + m.figure + m.outside + m.lawn) + ' (фонари ' + m.lantern + ', гипс ' + m.plaster + ', фигурки ' + m.figure + ', вне сада ' + m.outside + ', лужайка ' + m.lawn + ')' +
+        ' · подсказки ' + r.peeks + ' (ходов после просмотра прогноза — удержание пальца или наведение мыши ≥ 0,3 с; прогнозов показано ' + r.previews + ')');
+      if (r.undoList.length) L.push('  отмены по ходам: ' + r.undoList.map(u => '№' + u.k + ' (' + u.name + ') — ' + u.why).join('; '));
+      if (r.seq.length) L.push('  ' + (r.seq.length > 400 ? r.seq.slice(0, 200).join(' ') + ' … ' + r.seq.slice(-200).join(' ') : r.seq.join(' ')));
+    });
+    L.push('Пометки: (x,y) — клетка нажатия (при P > 1 — левый верхний угол участка); ✓ победа; × искры кончились; ↩ знак будущей отмотки; ⟲ отмена (№ — какой ход отмотан); ⟳ заново');
+    return L.join('\n');
+  }
+
+  const H = {
+    load(n) {
+      n = Math.max(1, Math.min(ALL.length, Math.floor(Number(n)) || 1));
+      const old = G.log[G.level - 1]; if (old.loaded) pause(old);
+      G.level = n; G.cur = init(ALL[n - 1]); G.hist = []; G.preview = null;
+      const r = G.log[n - 1]; r.loaded = true; resume(r);
+      emit(); return state();
+    },
+    state,
+    // в оконченном положении (победа, искры кончились) ходов нет — только отменить или начать заново
+    legal: () => over(G.cur) ? [] : legal(G.cur),
+    step(move) {
+      const S = G.cur; if (over(S)) return null;
+      const m = normMove(move); if (!m || !legal(S).some(q => q.x === m.x && q.y === m.y)) return null;
+      G.hist.push({ S, m }); G.cur = apply(S, m); const N = G.cur; G.preview = null;
+      const r = G.log[G.level - 1], w = won(N), l = lost(N), name = SK.moveName(m);
+      r.moves++;
+      r.seq.push(name + (w ? '✓' : l ? '×' : doomed(N) ? '↩' : ''));
+      if (l) r.losses.push({ t: G.hist.length, name, why: lossWhy(S, N) });
+      else if (!w && doomed(N)) r.dooms.push({ t: G.hist.length, name, why: shortDark(N) ? 'тёмных ' + N.dark.length + ', полке нужно ещё ' + (needSum(N) - sumG(N)) : 'искр ' + N.sparks.length + ', пустых ячеек ' + empties(N).length });
+      if (w && !r.won) { r.won = true; r.winMs = elapsed(r); r.movesAtWin = r.moves; }
+      if (G.peek) r.peeks++;
+      emit(); return state();
+    },
+    undo() {
+      if (!G.hist.length) return state();
+      const r = G.log[G.level - 1], cur = G.cur, prev = G.hist[G.hist.length - 1], k = G.hist.length;
+      let why;
+      if (lost(cur)) { why = 'после проигрыша: ' + lossWhy(prev.S, cur); r.undoLost++; }
+      else if (won(cur)) { why = 'после победы'; r.undoWin++; }
+      else if (doomed(cur)) { why = 'по знаку будущей отмотки: ' + (shortDark(cur) ? 'тёмных фонарей меньше, чем ждёт полка' : 'искр меньше, чем пустых ячеек'); r.undoDoomed++; }
+      else { why = 'обычная'; r.undoPlain++; }
+      r.undos++; r.undoList.push({ k, name: SK.moveName(prev.m), why }); r.seq.push('⟲' + k);
+      G.cur = G.hist.pop().S; G.preview = null;
+      emit(); return state();
+    },
+    restart() {
+      const r = G.log[G.level - 1];
+      if (G.hist.length) { r.restarts++; r.seq.push('⟳'); }
+      G.cur = init(ALL[G.level - 1]); G.hist = []; G.preview = null;
+      emit(); return state();
+    },
+    // только для тестов, на игру не влияют
+    names: () => H.legal().map(m => ({ move: m, name: SK.moveName(m) })),
+    cellXY(m) { return G.view ? G.view.cellXY(m) : null; },
+    btnXY(label) { return G.view ? G.view.btnXY(label) : null; },
+    plan: () => REPORT[G.level - 1].plan.slice(),
+    journal: journalText,
+  };
+  window.CAST_IN_PLASTER = H;
+  // касание по клетке, не сделавшее хода: фонарь, гипс, фигурка, вне сада или лужайка (для риска 5 — жмут ли на фонари)
+  G.miss = p => {
+    const S = G.cur, k = K(p.x, p.y), r = G.log[G.level - 1];
+    if (!inside(S.lv, p.x, p.y)) r.miss.outside++;
+    else if (S.walls[k] !== undefined) { if (typeof S.walls[k] === 'number') r.miss.figure++; else r.miss.plaster++; }
+    else if (S.dark.includes(k) || S.lit.includes(k)) r.miss.lantern++;
+    else r.miss.lawn++;
+  };
+  G.previewShown = () => { G.log[G.level - 1].previews++; };
+  G.log[0].loaded = true; resume(G.log[0]);
+  if (typeof document !== 'undefined') initUI(G, H);
+}
+
+// ===== Экран: canvas со спрайтами из assets.svg, пути искр и прогноз до хода, касания, кнопки, журнал =====
+function initUI(G, H) {
+  const $ = s => document.getElementById(s);
+  const board = $('board'), canvas = $('c'), ctx = canvas.getContext('2d');
+  const el = { undo: $('undo'), restart: $('restart'), next: $('next'), copy: $('copy'), lv: $('lv'), lvname: $('lvname'), ov: $('ov'), jt: $('jt'), jn: $('jn'), close: $('close') };
+  const FONT = '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
+  const INK = '#354843', MUTED = '#6b7a73', LINE = '#d2dcd0', ROUTE = '#527e96', SAGE = '#497568', FRAME = '#f0f3ed', BG = '#fafbf9', STATUS = '#eff3ef', HALO = '#f5f6f1';
+  // координаты спрайтов — из комментария в начале assets.svg (лист 768 × 640, клетка 128)
+  const SHEET = { lawn: [0, 0], 'lantern-dark': [128, 0], 'lantern-lit': [256, 0], plaster: [384, 0], 'lantern-buried-dark': [512, 0], 'lantern-lit-plaster': [640, 0],
+    'spark-0': [0, 128], 'spark-1': [128, 128], 'spark-2': [256, 128], 'spark-3': [384, 128], 'spark-4': [512, 128], 'figure-0': [640, 128],
+    'figure-1': [0, 256], 'figure-2': [128, 256], 'figure-3': [256, 256], 'figure-4': [384, 256], 'shelf-open-1': [512, 256], 'shelf-open-2': [640, 256],
+    'shelf-open-3': [0, 384], 'shelf-done-1': [128, 384], 'shelf-done-2': [256, 384], 'shelf-done-3': [384, 384], 'late-lantern': [512, 384], 'next-step': [640, 384],
+    'pour-anchor': [0, 512], 'pour-cell': [128, 512], 'spark-out': [256, 512], undo: [384, 512], 'outside-garden': [512, 512], 'route-target': [640, 512] };
+  const SS = 2;                                   // лист растянут в 2×: чётче на плотных экранах; рисунок тот же
+  const img = new Image(); let ready = false;
+  img.onload = () => { ready = true; draw(); };
+  img.onerror = () => { ready = false; draw(); };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(ASSETS_SVG.replace('width="768" height="640"', 'width="1536" height="1280"'));
+  let geo = null, ptr = null, holdSince = null, hoverSince = null;
+
+  G.on = () => { layout(); syncButtons(); draw(); };
+  G.view = {
+    cellXY(m) {
+      if (!geo || !m || typeof m.x !== 'number' || typeof m.y !== 'number') return null;
+      if (m.x < 0 || m.y < 0 || m.x >= geo.w || m.y >= geo.h) return null;
+      const r = canvas.getBoundingClientRect(), [X, Y] = cellRect(m.x, m.y);
+      return [Math.round(r.left + canvas.clientLeft + window.scrollX + X + geo.c / 2), Math.round(r.top + canvas.clientTop + window.scrollY + Y + geo.c / 2)];
+    },
+    btnXY(label) {
+      const b = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === label);
+      if (!b || b.disabled || !b.getClientRects().length) return null;
+      const r = b.getBoundingClientRect();
+      return [Math.round(r.left + window.scrollX + r.width / 2), Math.round(r.top + window.scrollY + r.height / 2)];
+    },
+  };
+
+  // ---- геометрия: сад = вся карта уровня (вне сада — клетка «вне сада»), сверху строка такта, снизу полка и строка состояния ----
+  function layout() {
+    const S = G.cur, map = S.lv.map, h = map.length, w = map[0].length, dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const CW = Math.max(280, board.clientWidth), pad = 8, hudH = 30;
+    const maxBoardH = Math.max(200, Math.min(400, window.innerHeight - 300));
+    const c = Math.max(28, Math.min(Math.floor((CW - 2 * pad - 16) / w), Math.floor(maxBoardH / h), 76));
+    const mg = Math.max(6, Math.round(c * 0.14)), bw = w * c + 2 * mg, bh = h * c + 2 * mg;
+    const bx = Math.round((CW - bw) / 2), by = hudH + 2;
+    const shelfS = Math.max(40, Math.min(56, Math.round(c * 0.9)));
+    const shelfY = by + bh + 12, statusY = shelfY + shelfS + 10, statusH = 60;
+    geo = { W: CW, H: statusY + statusH + 4, c, w, h, bx, by, bw, bh, mg, hudH, shelfY, shelfS, statusY, statusH };
+    canvas.style.width = geo.W + 'px'; canvas.style.height = geo.H + 'px';
+    if (canvas.width !== Math.round(geo.W * dpr) || canvas.height !== Math.round(geo.H * dpr)) { canvas.width = Math.round(geo.W * dpr); canvas.height = Math.round(geo.H * dpr); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function cellRect(x, y) { return [geo.bx + geo.mg + x * geo.c, geo.by + geo.mg + y * geo.c]; }
+
+  // ---- примитивы ----
+  function rr(x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r); ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath(); }
+  function text(s, x, y, o) { o = o || {}; ctx.font = (o.weight || 400) + ' ' + (o.size || 13) + 'px ' + FONT; ctx.textAlign = o.align || 'left'; ctx.textBaseline = o.baseline || 'alphabetic'; ctx.fillStyle = o.color || INK; ctx.fillText(s, x, y); }
+  function line(x1, y1, x2, y2, color, w) { ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.restore(); }
+  function spr(name, x, y, s) {
+    const p = SHEET[name]; if (!p) return;
+    if (ready) { ctx.drawImage(img, p[0] * SS, p[1] * SS, 128 * SS, 128 * SS, x, y, s, s); return; }
+    // пока лист не загрузился — пятна того же смысла
+    const k = name.split('-')[0], u = s / 128; ctx.lineWidth = 2;
+    if (name === 'lawn') { rr(x + 5 * u, y + 5 * u, 118 * u, 118 * u, 17 * u); ctx.fillStyle = '#e2e9df'; ctx.fill(); }
+    else if (name === 'outside-garden') { rr(x + 5 * u, y + 5 * u, 118 * u, 118 * u, 17 * u); ctx.fillStyle = '#eef0ea'; ctx.fill(); }
+    else if (name === 'plaster') { rr(x + 12 * u, y + 15 * u, 104 * u, 100 * u, 8 * u); ctx.fillStyle = '#f8f9f6'; ctx.fill(); ctx.strokeStyle = MUTED; ctx.stroke(); }
+    else if (k === 'lantern' || name === 'late-lantern') { rr(x + 36 * u, y + 30 * u, 56 * u, 76 * u, 6 * u); ctx.fillStyle = /lit/.test(name) && !/plaster|buried/.test(name) ? '#f2eee2' : '#c7d0c8'; ctx.fill(); ctx.strokeStyle = INK; ctx.stroke(); }
+    else if (k === 'spark') { ctx.beginPath(); ctx.arc(x + s / 2, y + s / 2, s * 0.3, 0, Math.PI * 2); ctx.fillStyle = '#f2f7f1'; ctx.fill(); ctx.strokeStyle = '#497568'; ctx.stroke(); }
+    else if (k === 'figure') { ctx.beginPath(); ctx.arc(x + s / 2, y + s / 2, s * 0.3, 0, Math.PI * 2); ctx.fillStyle = '#f8f9f6'; ctx.fill(); ctx.strokeStyle = MUTED; ctx.stroke(); }
+    else if (k === 'shelf') { ctx.fillStyle = /done/.test(name) ? '#e0e8df' : '#f2f4ee'; ctx.fillRect(x + 18 * u, y + 18 * u, 92 * u, 91 * u); }
+    else if (name === 'route-target') { ctx.beginPath(); ctx.arc(x + s / 2, y + s / 2, s * 0.38, 0, Math.PI * 2); ctx.strokeStyle = ROUTE; ctx.stroke(); }
+    else if (k === 'pour') { ctx.setLineDash([9 * u, 5 * u]); ctx.strokeStyle = INK; ctx.strokeRect(x + 9 * u, y + 9 * u, 110 * u, 110 * u); ctx.setLineDash([]); }
+  }
+  // число сияния на искре и фигурке — в рисовалке, крупнее номера спрайта (тот же кружок, то же место)
+  function shineBadge(dx, dy, sz, g, fig) {
+    const u = sz / 128, cx = dx + 91 * u, cy = dy + 91 * u, r = Math.max(9, 26 * u);
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fillStyle = fig ? '#f8f9f6' : '#f5f6f1'; ctx.fill(); ctx.strokeStyle = fig ? MUTED : '#497568'; ctx.lineWidth = Math.max(1.2, 3 * u); ctx.stroke();
+    text(String(g), cx, cy, { size: Math.round(Math.max(11, 34 * u)), weight: 700, align: 'center', baseline: 'middle' });
+  }
+  // метки прогноза: ok — нужное сияние (шалфей, как отметки полки), warn — проскочит нужное / застынет не с тем, cut — путь перерублен
+  function badge(kind, cx, cy, r) {
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fillStyle = kind === 'ok' ? SAGE : INK; ctx.fill(); ctx.strokeStyle = HALO; ctx.lineWidth = Math.max(1, r * 0.22); ctx.stroke();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1.3, r * 0.26); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.beginPath();
+    if (kind === 'ok') { ctx.moveTo(cx - r * 0.45, cy); ctx.lineTo(cx - r * 0.1, cy + r * 0.36); ctx.lineTo(cx + r * 0.5, cy - r * 0.38); ctx.stroke(); }
+    else if (kind === 'warn') { ctx.moveTo(cx, cy - r * 0.5); ctx.lineTo(cx, cy + r * 0.12); ctx.stroke(); ctx.beginPath(); ctx.arc(cx, cy + r * 0.48, r * 0.12, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); }
+    else { ctx.moveTo(cx - r * 0.4, cy - r * 0.4); ctx.lineTo(cx + r * 0.4, cy + r * 0.4); ctx.moveTo(cx + r * 0.4, cy - r * 0.4); ctx.lineTo(cx - r * 0.4, cy + r * 0.4); ctx.stroke(); }
+  }
+  const br = c => Math.max(8, Math.round(c * 0.2));
+  // путь к цели: тонкий пунктир по ряду, затем по столбцу — как в кадрах референса
+  function route(x1, y1, x2, y2, c) {
+    ctx.save(); ctx.strokeStyle = ROUTE; ctx.lineWidth = Math.max(1, c / 32); ctx.setLineDash([c / 16, c * 0.094]); ctx.globalAlpha = 0.6;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.restore();
+  }
+  // следующий шаг: белая подложка, синяя линия, наконечник
+  function arrow(x1, y1, x2, y2, c) {
+    const a = Math.atan2(y2 - y1, x2 - x1), L = c * 0.14;
+    const draw = (color, w, head) => { ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+      if (head) { ctx.moveTo(x2 - L * Math.cos(a - 0.6), y2 - L * Math.sin(a - 0.6)); ctx.lineTo(x2, y2); ctx.lineTo(x2 - L * Math.cos(a + 0.6), y2 - L * Math.sin(a + 0.6)); }
+      ctx.stroke(); };
+    draw(HALO, c * 0.14, false); draw(ROUTE, Math.max(2, c * 0.0625), true);
+  }
+  // искра: спрайт сияния; на горящем фонаре — фонарь в левом нижнем прямоугольнике 70×70, искра в правом верхнем 98×98 (как в листе)
+  function drawSpark(X, Y, c, onLit, s) {
+    const u = c / 128, dx = onLit ? X + 30 * u : X, dy = onLit ? Y - 6 * u : Y, sz = onLit ? 98 * u : c;
+    spr('spark-' + Math.min(4, s.g), dx, dy, sz); shineBadge(dx, dy, sz, s.g, false);
+    const fs = Math.max(10, Math.round(c * 0.24));
+    text(upper(s.n), X + c * 0.1, Y + c * 0.1 + fs * 0.8, { size: fs, weight: 700 });
+  }
+  function drawFigure(X, Y, c, g) { spr('figure-' + Math.min(4, g), X, Y, c); shineBadge(X, Y, c, g, true); }
+
+  // ---- сад ----
+  function drawBoard(S) {
+    const g = geo, c = g.c, ended = over(S), ls = ended ? [] : H.legal(), u = c / 128;
+    rr(g.bx, g.by, g.bw, g.bh, Math.round(c * 0.3)); ctx.fillStyle = FRAME; ctx.fill();
+    const wallAt = (x, y) => S.walls[K(x, y)], sparkAt = (x, y) => S.sparks.find(s => s.x === x && s.y === y), isLit = (x, y) => S.lit.includes(K(x, y));
+    for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) { const [X, Y] = cellRect(x, y); spr(inside(S.lv, x, y) ? 'lawn' : 'outside-garden', X, Y, c); }
+    // отмеченная клетка позднего фонаря — со сроком
+    for (const l of S.late) {
+      if (wallAt(l.x, l.y) !== undefined || sparkAt(l.x, l.y)) continue;
+      const [X, Y] = cellRect(l.x, l.y); spr('late-lantern', X, Y, c);
+      text('после ' + l.at, X + c / 2, Y + c * 0.95, { size: Math.max(9, Math.round(c * 0.19)), align: 'center' });
+    }
+    // гипс и фигурки; горящий под гипсом — горит
+    for (const k in S.walls) { const [x, y] = xy(k), [X, Y] = cellRect(x, y); if (typeof S.walls[k] === 'number') drawFigure(X, Y, c, S.walls[k]); else spr(isLit(x, y) ? 'lantern-lit-plaster' : 'plaster', X, Y, c); }
+    // фонари
+    for (const k of S.dark) { const [x, y] = xy(k), [X, Y] = cellRect(x, y); spr('lantern-dark', X, Y, c); }
+    for (const k of S.lit) {
+      const [x, y] = xy(k); if (wallAt(x, y) !== undefined) continue;
+      const [X, Y] = cellRect(x, y);
+      if (sparkAt(x, y)) spr('lantern-lit', X - 4 * u, Y + 54 * u, 72 * u); else spr('lantern-lit', X, Y, c);
+    }
+    // прогноз до хода: пути и следующий шаг — стоя (такт без заливки) или после нажатой заливки
+    const pv = G.preview, pvOk = !!pv && ls.some(q => q.x === pv.x && q.y === pv.y);
+    const N = pvOk ? apply(S, pv) : null, T = (!ended && S.dark.length) ? tickOnly(S) : null;
+    if (N) drawPour(S, N, pv);
+    const info = (!ended && T) ? routesInfo(S, T, N) : [];
+    drawRoutesUnder(info);                                                   // пунктир и стрелки — под искрами
+    // искры — над фонарями и путями
+    for (const s of S.sparks) { const [X, Y] = cellRect(s.x, s.y); drawSpark(X, Y, c, isLit(s.x, s.y), s); }
+    drawRoutesOver(info);                                                    // круги, погасшие, знаки — над искрами
+  }
+  // участок заливки: скоба на клетке нажатия, пунктир на остальных, сплошная рамка; кто замурован, что горит под гипсом
+  function drawPour(S, N, m) {
+    const c = geo.c, P = S.lv.P, [AX, AY] = cellRect(m.x, m.y), i0 = c * 0.047;
+    for (let i = 0; i < P; i++) for (let j = 0; j < P; j++) {
+      const x = m.x + i, y = m.y + j, [X, Y] = cellRect(x, y), k = K(x, y);
+      spr(i === 0 && j === 0 ? 'pour-anchor' : 'pour-cell', X, Y, c);
+      if (S.walls[k] !== undefined || !inside(S.lv, x, y)) continue;
+      if (S.dark.includes(k)) spr('lantern-buried-dark', X, Y, c); else if (S.lit.includes(k)) spr('lantern-lit-plaster', X, Y, c);
+    }
+    ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1.5, i0); rr(AX + i0, AY + i0, c * P - 2 * i0, c * P - 2 * i0, c * 0.14); ctx.stroke();
+  }
+  // путь каждой искры: к ближайшему тёмному (пунктир + кружок цели), следующий шаг (стрелка), знаки; N — положение после нажатой заливки.
+  // Цели — как в fly скелета: искры летят по порядку, кто первый зажгла — тот фонарь снят с меню остальных; зажжённое берём из настоящего такта.
+  function routesInfo(S, T, N) {
+    const c = geo.c, E = empties(S), out = [], after = N || T, u = c / 128;
+    if (N && won(N)) return out;                                            // полка полна сразу после заливки — такта не будет
+    const working = (N ? S.dark.filter(k => N.dark.includes(k) || N.lit.includes(k)) : S.dark).slice();   // тёмные к началу полёта
+    for (const s of S.sparks) {
+      const [X, Y] = cellRect(s.x, s.y), cx = X + c / 2, cy = Y + c / 2;
+      const onLit = S.lit.includes(K(s.x, s.y)), dx = onLit ? X + 30 * u : X, dy = onLit ? Y - 6 * u : Y, sz = onLit ? 98 * u : c;
+      const q = after.sparks.find(q => q.n === s.n), t = T.sparks.find(t => t.n === s.n);
+      const frozen = !!N && !q && typeof N.walls[K(s.x, s.y)] === 'number';   // попадёт под заливку
+      const has0 = E.some(cl => cl.need === s.g), has1 = !!q && q.g > s.g && E.some(cl => cl.need === q.g);
+      // знак искры: в этом такте доберёт нужное сияние или уже при нём — ok; проскочит нужное — warn
+      const mark = frozen ? (has0 ? 'ok' : 'warn') : has1 ? 'ok' : (q && q.g > s.g && has0) ? 'warn' : has0 ? 'ok' : null;
+      const r = { s, X, Y, cx, cy, dx, dy, sz, q, t, frozen, mark, tg: null, gone: false };
+      if (frozen) { out.push(r); continue; }
+      if (!working.length) { r.gone = true; out.push(r); continue; }         // тёмных не осталось — погаснет
+      r.tg = targetOf(working, s.x, s.y);
+      if (!q) r.gone = true;                                                 // нет шага — погаснет
+      else if (q.g > s.g) { const i = working.indexOf(K(q.x, q.y)); if (i >= 0) working.splice(i, 1); }
+      out.push(r);
+    }
+    return out;
+  }
+  function drawRoutesUnder(info) {
+    const c = geo.c;
+    for (const r of info) {
+      if (r.frozen || !r.tg) continue;
+      const [TX, TY] = cellRect(r.tg.x, r.tg.y);
+      route(r.cx, r.cy, TX + c / 2, TY + c / 2, c);
+      spr('route-target', TX + c * 0.0625, TY + c * 0.0625, c * 0.875);
+      if (r.q && !sameXY(r.q, r.s)) arrow(r.cx, r.cy, r.cx + Math.sign(r.q.x - r.s.x) * c * 0.44, r.cy + Math.sign(r.q.y - r.s.y) * c * 0.44, c);
+    }
+  }
+  function drawRoutesOver(info) {
+    const c = geo.c;
+    for (const r of info) {
+      if (r.frozen) {                                                        // под заливкой: круг вокруг искры
+        ctx.beginPath(); ctx.arc(r.cx, r.cy, c * 0.44, 0, Math.PI * 2); ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1.5, c * 0.03); ctx.stroke();
+      } else if (r.gone) spr('spark-out', r.dx, r.dy, r.sz);                 // погаснет в этот такт
+      if (r.mark) badge(r.mark, r.X + c * 0.84, r.Y + c * 0.16, br(c));
+      if (r.q && r.t && !sameXY(r.q, r.t)) badge('cut', r.X + c * 0.5, r.Y + c * 0.09, Math.round(br(c) * 0.8));   // новый гипс перерубил путь
+    }
+  }
+
+  function drawHud(S) {
+    const g = geo, y = 20, size = 14, xr = g.W - 10;
+    text('Такт ' + S.t + ' · заливка ' + S.lv.P + '×' + S.lv.P, 10, y, { size, color: MUTED });
+    const lbl = 'Тёмных ';
+    ctx.font = '600 ' + size + 'px ' + FONT; const wn = ctx.measureText(String(S.dark.length)).width;
+    ctx.font = size + 'px ' + FONT; const wl = ctx.measureText(lbl).width;
+    text(String(S.dark.length), xr - wn, y, { size, weight: 600 }); text(lbl, xr - wn - wl, y, { size, color: MUTED });
+    if (shortDark(S) && !over(S)) spr('undo', xr - wn - wl - 24, y - 13, 16);      // знак будущей отмотки
+  }
+  function drawShelf(S) {
+    const g = geo, s = g.shelfS, y = g.shelfY, n = S.shelf.length, gap = 6, x0 = g.bx + 4, ty = y + s * 0.62;
+    line(g.bx, y - 6, g.bx + g.bw, y - 6, LINE, 2);
+    text('Фигурки ', x0, ty, { size: 15, color: MUTED });
+    ctx.font = '15px ' + FONT; const w1 = ctx.measureText('Фигурки ').width;
+    text(S.shelf.filter(cl => cl.done).length + ' из ' + n, x0 + w1, ty, { size: 15, weight: 600 });
+    S.shelf.forEach((cl, i) => shelfCell(cl.need, cl.done, g.bx + g.bw - (n - i) * (s + gap) + gap, y, s));
+  }
+  // ячейка полки: спрайт листа для сияний 1–3; для 4 спрайта нет — та же геометрия и цвета листа
+  function shelfCell(need, done, x, y, s) {
+    if (ready && need <= 3) { spr(done ? 'shelf-done-' + need : 'shelf-open-' + need, x, y, s); return; }
+    const u = s / 128;
+    ctx.lineWidth = 3 * u; ctx.strokeStyle = MUTED;
+    if (done) {
+      ctx.fillStyle = '#e0e8df'; ctx.fillRect(x + 18 * u, y + 18 * u, 92 * u, 91 * u); ctx.strokeRect(x + 18 * u, y + 18 * u, 92 * u, 91 * u);
+      const p = SHEET['figure-' + Math.min(4, need)]; if (ready) ctx.drawImage(img, p[0] * SS, p[1] * SS, 128 * SS, 128 * SS, x + 17 * u, y + 9 * u, 87 * u, 87 * u);
+      ctx.strokeStyle = SAGE; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(x + 86 * u, y + 93 * u); ctx.lineTo(x + 94 * u, y + 101 * u); ctx.lineTo(x + 109 * u, y + 83 * u); ctx.stroke();
+    } else {
+      ctx.fillStyle = '#f2f4ee'; ctx.fillRect(x + 18 * u, y + 18 * u, 92 * u, 91 * u); ctx.setLineDash([7 * u, 6 * u]); ctx.strokeRect(x + 18 * u, y + 18 * u, 92 * u, 91 * u); ctx.setLineDash([]);
+      ctx.strokeStyle = '#c6d2c4'; ctx.beginPath(); ctx.moveTo(x + 62 * u, y + 34 * u); ctx.lineTo(x + 74 * u, y + 50 * u); ctx.lineTo(x + 81 * u, y + 70 * u); ctx.lineTo(x + 72 * u, y + 85 * u); ctx.lineTo(x + 45 * u, y + 85 * u); ctx.lineTo(x + 39 * u, y + 69 * u); ctx.lineTo(x + 48 * u, y + 50 * u); ctx.closePath(); ctx.stroke();
+      text(String(need), x + 64 * u, y + 74 * u, { size: Math.round(31 * u), align: 'center' });
+    }
+    line(x + 12 * u, y + 114 * u, x + 116 * u, y + 114 * u, MUTED, 4 * u);
+  }
+  // строка состояния: проигрыш, победа, прогноз нажатой заливки, знак будущей отмотки, следующий такт
+  function statusInfo(S) {
+    const pv = G.preview, ls = H.legal();
+    if (lost(S)) return { s: 'Полку не собрать — отмените ход', icon: 'undo' };
+    if (won(S)) return { s: G.level === G.ALL.length ? 'Полка полна · это последний уровень' : 'Полка полна', icon: 'win' };
+    if (pv && ls.some(q => q.x === pv.x && q.y === pv.y)) return { s: pourCaption(S, apply(S, pv), tickOnly(S), pv) };
+    if (shortDark(S)) return { s: 'Тёмных фонарей меньше, чем ждёт полка, — отмените ход', icon: 'undo' };
+    if (shortSparks(S)) return { s: 'Живых искр меньше, чем пустых ячеек полки, — отмените ход', icon: 'undo' };
+    const idle = idleCaption(S);
+    return idle ? { s: 'Следующий такт: ' + idle } : null;
+  }
+  function drawStatus(S) {
+    const g = geo, inf = statusInfo(S), size = 13;
+    canvas.setAttribute('aria-label', 'Восторг в гипсе: ' + (inf ? inf.s : 'сад ждёт хода'));
+    if (!inf) return;
+    const maxW = g.W - 16 - (inf.icon ? 36 : 24);
+    ctx.font = '500 ' + size + 'px ' + FONT;
+    const words = inf.s.split(' '), lines = []; let cur = '';
+    for (const w of words) { const t = cur ? cur + ' ' + w : w; if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t; }
+    if (cur) lines.push(cur);
+    if (lines.length > 3) { lines.length = 3; lines[2] = lines[2].slice(0, -1) + '…'; }
+    const lh = 18, h = Math.max(30, lines.length * lh + 12), w = g.W - 16, x = 8, y = g.statusY + Math.max(0, (g.statusH - h) / 2);
+    rr(x, y, w, h, 8); ctx.fillStyle = STATUS; ctx.fill();
+    const tx = x + (inf.icon ? 36 : 12);
+    lines.forEach((l, i) => text(l, tx, y + 12 + size + i * lh - 2, { size, weight: 500 }));
+    if (inf.icon === 'undo') spr('undo', x + 9, y + h / 2 - 9, 18); else if (inf.icon === 'win') badge('ok', x + 18, y + h / 2, 9);
+  }
+  function draw() {
+    if (!geo) return;
+    const S = G.cur, g = geo;
+    ctx.clearRect(0, 0, g.W, g.H); ctx.fillStyle = BG; ctx.fillRect(0, 0, g.W, g.H);
+    drawHud(S); drawBoard(S); drawShelf(S); drawStatus(S);
+  }
+  function syncButtons() {
+    const h = G.hist.length > 0, w = won(G.cur);
+    el.undo.disabled = !h; el.restart.disabled = !h;
+    el.next.classList.toggle('hidden', !(w && G.level < G.ALL.length));
+    el.lv.textContent = 'Уровень ' + G.level + ' из ' + G.ALL.length; el.lvname.textContent = G.TITLE[G.level - 1];
+  }
+
+  // ---- управление: касание или клик по свободной клетке; пока палец держат (или мышь наведена) — видно, что сделает этот ход ----
+  function cellAt(e) {
+    if (!geo) return null;
+    const r = canvas.getBoundingClientRect(), x = e.clientX - r.left - canvas.clientLeft - geo.bx - geo.mg, y = e.clientY - r.top - canvas.clientTop - geo.by - geo.mg;
+    const ix = Math.floor(x / geo.c), iy = Math.floor(y / geo.c);
+    if (x < 0 || y < 0 || ix >= geo.w || iy >= geo.h) return null;
+    return { x: ix, y: iy };
+  }
+  function moveAt(e) {
+    const p = cellAt(e); if (!p || over(G.cur)) return null;
+    return H.legal().find(m => m.x === p.x && m.y === p.y) || null;
+  }
+  function setPreview(m) {
+    if ((m && G.preview && m.x === G.preview.x && m.y === G.preview.y) || (!m && !G.preview)) return;
+    G.preview = m; if (m) G.previewShown(); draw();
+  }
+  canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button !== 0) return; ptr = e.pointerId; holdSince = Date.now(); try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* без захвата */ } setPreview(moveAt(e)); e.preventDefault(); });
+  canvas.addEventListener('pointermove', e => {
+    if (ptr !== null) { if (e.pointerId !== ptr) return; }
+    else if (e.pointerType !== 'mouse' || e.buttons) return;
+    const had = !!G.preview; setPreview(moveAt(e)); if (!had && G.preview) hoverSince = Date.now();
+  });
+  canvas.addEventListener('pointerup', e => {
+    if (ptr !== e.pointerId) return;
+    ptr = null;
+    const m = moveAt(e), p = cellAt(e), t = Date.now(), held = holdSince != null ? t - holdSince : 0, hovered = hoverSince != null ? t - hoverSince : 0;
+    holdSince = null; hoverSince = null; setPreview(null);
+    if (m) { G.peek = held >= 300 || hovered >= 300; H.step(m); G.peek = false; }
+    else if (p && !over(G.cur)) G.miss(p);
+    e.preventDefault();
+  });
+  canvas.addEventListener('pointercancel', e => { if (ptr === e.pointerId) ptr = null; holdSince = null; hoverSince = null; setPreview(null); });
+  canvas.addEventListener('pointerleave', () => { if (ptr === null) { hoverSince = null; setPreview(null); } });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  el.undo.onclick = () => H.undo();
+  el.restart.onclick = () => H.restart();
+  el.next.onclick = () => H.load(G.level + 1);
+  el.close.onclick = closeJournal;
+  el.copy.onclick = openJournal;
+  function openJournal() {
+    const t = H.journal(), r = G.log[G.level - 1];
+    el.jt.value = t; G.modal = true; G.pause(r); el.ov.classList.remove('hidden');
+    let note;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        el.jn.textContent = '';
+        navigator.clipboard.writeText(t).then(() => { el.jn.textContent = 'Журнал скопирован в буфер обмена.'; }, () => { el.jn.textContent = 'Не удалось скопировать автоматически — выделите текст и скопируйте вручную.'; });
+        return;
+      }
+      el.jt.focus(); el.jt.select(); el.jt.setSelectionRange(0, t.length);
+      note = document.execCommand('copy') ? 'Журнал скопирован в буфер обмена.' : 'Выделите текст и скопируйте вручную.';
+    } catch (e) { note = 'Выделите текст и скопируйте вручную.'; }
+    el.jn.textContent = note;
+  }
+  function closeJournal() { G.modal = false; el.ov.classList.add('hidden'); G.resume(G.log[G.level - 1]); }
+  document.addEventListener('visibilitychange', () => { const r = G.log[G.level - 1]; if (document.hidden) G.pause(r); else G.resume(r); });
+  window.addEventListener('resize', () => { layout(); draw(); });
+
+  layout(); syncButtons(); draw();
+}
+})();
+</script>
+
+<!-- Как играть / How to play: добавлено при выкладке на сайт игр -->
+<style>
+#htp-ov{position:fixed;inset:0;z-index:2147483000;background:rgba(40,50,55,.45);display:none;align-items:center;justify-content:center;padding:16px}
+#htp-ov.on{display:flex}
+#htp-card{background:#fffdf7;color:#2c3236;max-width:460px;width:100%;max-height:86vh;overflow:auto;border-radius:16px;padding:16px 18px 14px;box-shadow:0 10px 40px rgba(0,0,0,.25);font:16px/1.45 -apple-system,"Segoe UI",Roboto,sans-serif}
+#htp-card .htp-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px}
+#htp-card h2{margin:0;font-size:20px}
+#htp-card ul{margin:0;padding-left:20px}#htp-card li{margin:0 0 8px}
+#htp-card .htp-lang{flex:none;display:flex;border:1px solid #c9d3d6;border-radius:9px;overflow:hidden}
+#htp-card .htp-lang button{border:0;background:none;padding:3px 8px;font-family:inherit;font-size:13px;line-height:1.2;color:#5b6468;cursor:pointer}
+#htp-card .htp-lang button.cur{background:#3f6b57;color:#fff}
+#htp-card .htp-note{color:#6b7478;font-size:14px;margin:4px 0 0}
+#htp-card .htp-go{display:block;width:100%;margin-top:10px;padding:11px;border:0;border-radius:10px;background:#3f6b57;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+#htp-fixed{position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:2147482999;border:1px solid #c9d3d6;background:#fffdf7;color:#2c3236;border-radius:14px;padding:4px 12px;font:14px/1.2 -apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer}
+</style>
+<div id="htp-ov" role="dialog" aria-modal="true" aria-labelledby="htp-h"><div id="htp-card">
+<div class="htp-top"><h2 id="htp-h"></h2><div class="htp-lang"><button type="button" data-l="ru">RU</button><button type="button" data-l="en">EN</button></div></div>
+<ul id="htp-list"></ul><p class="htp-note" id="htp-note"></p><button class="htp-go" type="button" id="htp-go"></button></div></div>
+<script>
+(function(){
+  var T={"ru": {"title": "Как играть: Восторг в гипсе", "items": ["<b>Цель:</b> заполнить полку фигурками нужного сияния.", "После каждого вашего хода все искры летят на клетку к ближайшему тёмному фонарю; долетела — зажгла его и стала сиять на единицу ярче.", "<b>Ваш ход</b> — коснуться свободной клетки: участок затопит гипс (размер участка — по уровню, нажатая клетка — его левый верхний угол). Искра под гипсом застынет фигуркой своего сияния и займёт место на полке; пустая клетка станет стеной; тёмный фонарь замуруется навсегда.", "Тёмные фонари — часы сада: когда их не останется, все искры погаснут.", "Искры кончились, а полка не полна — отмените ход или начните заново."], "note": "Сама игра пока только на русском.", "go": "Понятно, играть", "btn": "Как играть"}, "en": {"title": "How to play: Delight in Plaster", "items": ["<b>Goal:</b> fill the shelf with figurines of the required glow.", "After each of your moves every spark flies one cell towards the nearest dark lantern; when it gets there, it lights the lantern and glows one step brighter.", "<b>Your move:</b> tap a free cell — plaster floods a patch (its size depends on the level; the tapped cell is its top-left corner). A spark under the plaster freezes into a figurine of its glow and takes a place on the shelf; an empty cell becomes a wall; a dark lantern is sealed for good.", "Dark lanterns are the garden's clock: when none are left, all sparks go out.", "Out of sparks and the shelf isn't full — undo or restart."], "note": "The game itself is in Russian for now; this card explains the rules.", "go": "Got it, play", "btn": "How to play"}}, SLUG='cast-in-plaster', FIXED=false, KEY='htp-seen:'+SLUG, ov=document.getElementById('htp-ov');
+  function get(k){try{return localStorage.getItem(k);}catch(e){return null;}} function set(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+  var q=(location.search.match(/[?&]lang=(ru|en)/)||[])[1];
+  var lang=q||get('games-lang')||((navigator.language||'').toLowerCase().indexOf('ru')===0?'ru':'en');
+  var b=document.createElement('button'); b.type='button';
+  function paint(){var t=T[lang];document.getElementById('htp-h').textContent=t.title;document.getElementById('htp-list').innerHTML=t.items.map(function(i){return '<li>'+i+'</li>';}).join('');
+    document.getElementById('htp-note').textContent=t.note;document.getElementById('htp-go').textContent=t.go;b.textContent=t.btn;
+    [].forEach.call(ov.querySelectorAll('.htp-lang button'),function(x){x.classList.toggle('cur',x.getAttribute('data-l')===lang);});}
+  function open(){paint();ov.classList.add('on');} function close(){ov.classList.remove('on');set(KEY,'1');}
+  [].forEach.call(ov.querySelectorAll('.htp-lang button'),function(x){x.addEventListener('click',function(){lang=x.getAttribute('data-l');set('games-lang',lang);paint();});});
+  document.getElementById('htp-go').addEventListener('click',close);
+  ov.addEventListener('click',function(e){if(e.target===ov)close();});
+  var copy=document.getElementById('copy');
+  if(copy&&copy.parentNode&&!FIXED){copy.insertAdjacentElement('beforebegin',b);} else {b.id='htp-fixed';document.body.appendChild(b);}
+  b.addEventListener('click',open); paint();
+  if(get(KEY)!=='1'&&!/[?&](selftest|level|test)=/.test(location.search))open();
+})();
+</script>
+</body>
+</html>

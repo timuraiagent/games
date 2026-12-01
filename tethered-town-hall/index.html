@@ -466,29 +466,42 @@ function initUI(G, H) {
 })();
 </script>
 
-<!-- Как играть: добавлено при выкладке на сайт игр -->
+<!-- Как играть / How to play: добавлено при выкладке на сайт игр -->
 <style>
 #htp-ov{position:fixed;inset:0;z-index:2147483000;background:rgba(40,50,55,.45);display:none;align-items:center;justify-content:center;padding:16px}
 #htp-ov.on{display:flex}
-#htp-card{background:#fffdf7;color:#2c3236;max-width:440px;width:100%;max-height:85vh;overflow:auto;border-radius:16px;padding:18px 18px 14px;box-shadow:0 10px 40px rgba(0,0,0,.25);font:16px/1.45 -apple-system,"Segoe UI",Roboto,sans-serif}
-#htp-card h2{margin:0 0 10px;font-size:20px}
+#htp-card{background:#fffdf7;color:#2c3236;max-width:460px;width:100%;max-height:86vh;overflow:auto;border-radius:16px;padding:16px 18px 14px;box-shadow:0 10px 40px rgba(0,0,0,.25);font:16px/1.45 -apple-system,"Segoe UI",Roboto,sans-serif}
+#htp-card .htp-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px}
+#htp-card h2{margin:0;font-size:20px}
 #htp-card ul{margin:0;padding-left:20px}#htp-card li{margin:0 0 8px}
+#htp-card .htp-lang{flex:none;display:flex;border:1px solid #c9d3d6;border-radius:9px;overflow:hidden}
+#htp-card .htp-lang button{border:0;background:none;padding:3px 8px;font-family:inherit;font-size:13px;line-height:1.2;color:#5b6468;cursor:pointer}
+#htp-card .htp-lang button.cur{background:#3f6b57;color:#fff}
+#htp-card .htp-note{color:#6b7478;font-size:14px;margin:4px 0 0}
 #htp-card .htp-go{display:block;width:100%;margin-top:10px;padding:11px;border:0;border-radius:10px;background:#3f6b57;color:#fff;font:inherit;font-weight:600;cursor:pointer}
 #htp-fixed{position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:2147482999;border:1px solid #c9d3d6;background:#fffdf7;color:#2c3236;border-radius:14px;padding:4px 12px;font:14px/1.2 -apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer}
 </style>
-<div id="htp-ov" role="dialog" aria-modal="true" aria-labelledby="htp-h"><div id="htp-card"><h2 id="htp-h">Как играть: Ратуша на цепи</h2><ul><li><b>Цель:</b> к концу ленты приказов все клумбы цветут и все лампы горят.</li><li><b>Ваш ход</b> — коснуться клетки двора: туда переставится ратуша на цепи.</li><li>Сразу после этого ратуша отдаёт <b>следующий приказ с ленты</b> (лента — вверху) всем клеткам в пределах длины цепи. Шаги считаются по земле; забор и пруд цепь не пропускают.</li><li><b>Полив</b> оживляет сухую клумбу, но цветущую заливает — это проигрыш, — и гасит горящую лампу. <b>Свет</b> зажигает тёмную лампу.</li><li>Порядок приказов изменить нельзя: каждый ход тратит один приказ. Ход можно отменить.</li></ul><button class="htp-go" type="button">Понятно, играть</button></div></div>
+<div id="htp-ov" role="dialog" aria-modal="true" aria-labelledby="htp-h"><div id="htp-card">
+<div class="htp-top"><h2 id="htp-h"></h2><div class="htp-lang"><button type="button" data-l="ru">RU</button><button type="button" data-l="en">EN</button></div></div>
+<ul id="htp-list"></ul><p class="htp-note" id="htp-note"></p><button class="htp-go" type="button" id="htp-go"></button></div></div>
 <script>
 (function(){
-  var KEY='htp-seen:tethered-town-hall', ov=document.getElementById('htp-ov');
-  function open(){ov.classList.add('on');} function close(){ov.classList.remove('on');try{localStorage.setItem(KEY,'1');}catch(e){}}
-  ov.querySelector('.htp-go').addEventListener('click',close);
+  var T={"ru": {"title": "Как играть: Ратуша на цепи", "items": ["<b>Цель:</b> к концу ленты приказов все клумбы цветут и все лампы горят.", "<b>Ваш ход</b> — коснуться клетки двора: туда переставится ратуша на цепи.", "Сразу после этого ратуша отдаёт <b>следующий приказ с ленты</b> (лента — вверху) всем клеткам в пределах длины цепи. Шаги считаются по земле; забор и пруд цепь не пропускают.", "<b>Полив</b> оживляет сухую клумбу, но цветущую заливает — это проигрыш, — и гасит горящую лампу. <b>Свет</b> зажигает тёмную лампу.", "Порядок приказов изменить нельзя: каждый ход тратит один приказ. Ход можно отменить."], "note": "Сама игра пока только на русском.", "go": "Понятно, играть", "btn": "Как играть"}, "en": {"title": "How to play: Town Hall on a Chain", "items": ["<b>Goal:</b> by the end of the order tape, every flowerbed blooms and every lamp is lit.", "<b>Your move:</b> tap a yard cell — the town hall on its chain moves there.", "Right after that it gives the <b>next order from the tape</b> (shown at the top) to every cell within the chain's reach. Steps count over the ground; fences and the pond block the chain.", "<b>Water</b> revives a dry flowerbed, but floods a blooming one — that loses the level — and puts out a lit lamp. <b>Light</b> switches a dark lamp on.", "The order of the tape can't be changed: each move uses one order. Any move can be undone."], "note": "The game itself is in Russian for now; this card explains the rules.", "go": "Got it, play", "btn": "How to play"}}, SLUG='tethered-town-hall', FIXED=false, KEY='htp-seen:'+SLUG, ov=document.getElementById('htp-ov');
+  function get(k){try{return localStorage.getItem(k);}catch(e){return null;}} function set(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+  var q=(location.search.match(/[?&]lang=(ru|en)/)||[])[1];
+  var lang=q||get('games-lang')||((navigator.language||'').toLowerCase().indexOf('ru')===0?'ru':'en');
+  var b=document.createElement('button'); b.type='button';
+  function paint(){var t=T[lang];document.getElementById('htp-h').textContent=t.title;document.getElementById('htp-list').innerHTML=t.items.map(function(i){return '<li>'+i+'</li>';}).join('');
+    document.getElementById('htp-note').textContent=t.note;document.getElementById('htp-go').textContent=t.go;b.textContent=t.btn;
+    [].forEach.call(ov.querySelectorAll('.htp-lang button'),function(x){x.classList.toggle('cur',x.getAttribute('data-l')===lang);});}
+  function open(){paint();ov.classList.add('on');} function close(){ov.classList.remove('on');set(KEY,'1');}
+  [].forEach.call(ov.querySelectorAll('.htp-lang button'),function(x){x.addEventListener('click',function(){lang=x.getAttribute('data-l');set('games-lang',lang);paint();});});
+  document.getElementById('htp-go').addEventListener('click',close);
   ov.addEventListener('click',function(e){if(e.target===ov)close();});
-  var b=document.createElement('button'); b.type='button'; b.textContent='Как играть';
   var copy=document.getElementById('copy');
-  if(copy&&copy.parentNode&&!false){copy.insertAdjacentElement('beforebegin',b);} else {b.id='htp-fixed';document.body.appendChild(b);}
-  b.addEventListener('click',open);
-  var seen=false; try{seen=localStorage.getItem(KEY)==='1';}catch(e){}
-  if(!seen&&!/[?&](selftest|level|test)=/.test(location.search))open();
+  if(copy&&copy.parentNode&&!FIXED){copy.insertAdjacentElement('beforebegin',b);} else {b.id='htp-fixed';document.body.appendChild(b);}
+  b.addEventListener('click',open); paint();
+  if(get(KEY)!=='1'&&!/[?&](selftest|level|test)=/.test(location.search))open();
 })();
 </script>
 </body>

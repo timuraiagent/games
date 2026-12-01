@@ -1,0 +1,679 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#f5f5ef">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='6' y='6' width='52' height='52' rx='12' fill='%23bdd0c9'/%3E%3Cpath d='M32 12c-8 4-14 12-14 22v12q14 6 28 0V34c0-10-6-18-14-22Z' fill='%2329474e'/%3E%3C/svg%3E">
+<title>Буксир подарков: видят ли игроки до нажатия, кого в этот ход накроет трос и что пойманный подарок потерял волю навсегда, — и остаётся ли игра для взрослого человека спокойным удовольствием, а не расчётом линии на каждом шагу?</title>
+<style>
+:root{--ink:#29474e;--muted:#68807e;--line:#d6dfd7;--paper:#f5f5ef;--white:#ffffff;--amber:#b97829}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none;-webkit-text-size-adjust:100%}
+.app{max-width:560px;margin:0 auto;padding:12px 10px calc(12px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
+@media(min-width:700px) and (min-height:640px){body{display:flex;flex-direction:column}.app{margin:auto;padding-top:20px;padding-bottom:20px}}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:6px 14px;flex-wrap:wrap;padding:0 4px;min-height:28px}
+header h1{margin:0;font:400 22px/1.2 Georgia,"Times New Roman",serif;letter-spacing:-.5px}
+header .lv{display:flex;flex-direction:column;align-items:flex-end;gap:1px;color:var(--muted);font-size:14px;line-height:1.25;text-align:right}
+.board{width:100%;line-height:0}
+canvas{box-sizing:content-box;display:block;touch-action:none;outline:none;border:1px solid var(--line);border-radius:14px;background:#fcfdf9;box-shadow:0 5px 18px #29474e0a}
+.buttons{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;color:var(--ink);background:var(--white);border:1px solid #b8c4c8;border-radius:10px;padding:10px 12px;min-height:44px;cursor:pointer;-webkit-tap-highlight-color:transparent;flex:1 1 auto;white-space:nowrap}
+button:active{background:#e6ebe6}
+button:disabled{opacity:.4;cursor:default}
+button.primary{background:#e4ebe4;border-color:#68807e}
+button.hidden{display:none}
+.overlay{position:fixed;inset:0;background:#29474e66;display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.overlay.hidden{display:none}
+.sheet{background:var(--white);border-radius:14px;padding:14px;width:100%;max-width:560px;display:flex;flex-direction:column;gap:10px;max-height:92vh}
+.sheet h2{margin:0;font-size:17px;font-weight:600;line-height:1.3}
+.sheet textarea{font:13px/1.45 ui-monospace,Menlo,monospace;color:var(--ink);width:100%;flex:1;min-height:40vh;border:1px solid var(--line);border-radius:8px;padding:8px;background:#f7f8f6;resize:none;-webkit-user-select:text;user-select:text}
+.sheet .note{color:var(--muted);font-size:14px;margin:0}
+</style>
+</head>
+<body>
+<div class="app">
+  <header><h1>Буксир подарков</h1><div class="lv"><span id="lv"></span><span id="lvname"></span></div></header>
+  <div class="board" id="board"><canvas id="c" tabindex="0" aria-label="Канал"></canvas></div>
+  <div class="buttons">
+    <button id="undo" type="button">Отменить ход</button>
+    <button id="restart" type="button">Заново</button>
+    <button id="next" type="button" class="primary hidden">Дальше</button>
+    <button id="copy" type="button">Скопировать журнал</button>
+  </div>
+</div>
+<div class="overlay hidden" id="ov"><div class="sheet"><h2>Журнал плейтеста</h2><textarea id="jt" readonly></textarea><p class="note" id="jn"></p><button id="close" type="button">Закрыть</button></div></div>
+<script>
+(function () {
+'use strict';
+// ===== mechanics/gift-tug/skeleton.js — дословно =====
+const module = { exports: {} };
+// Скелет «Буксира подарков» (буксировать × филантропия): буксир тянет подарки за кормой, ленточные сами идут к пирсам.
+// Знаки карты: . вода  # камень  ~ мелководье (буксир не ходит, подарки ходят)  A B пирсы  a b подарки с лентой
+// 1 2 те же подарки без ленты (груз)  T старт буксира. Один ход = нажатие рядом с буксиром (или на него — стоять) + один такт мира.
+const DIRS = { вверх: [0, -1], вниз: [0, 1], влево: [-1, 0], вправо: [1, 0] };
+const PASS = 'стоять';
+const COLORS = 'ABC';
+
+// Уровни — данными, по одному на ситуацию карточки; первый — вводный. R — длина троса.
+const levels = [
+  { id: 'за камнем', intro: true, situation: 1, R: 1, map: ['.....', '.....', 'a.#A.', '.....', '..T..'] },
+  { id: 'лоб в лоб', situation: 2, R: 1, map: ['......', '....#.', 'Ba.bA#', '....#.', '..T...', '......'] },
+  { id: 'ленточный за кормой', situation: 3, R: 2, duo: ['A'], map: ['.#a...', '#1~...', '.#.T..', '......', '..A...', '......'] },
+];
+
+const cell = (lv, x, y) => (lv.map[y] && lv.map[y][x]) || '#';
+const occ = (gs, x, y) => gs.some(g => g.x === x && g.y === y);
+const giftAt = (S, x, y) => S.gifts.find(g => g.x === x && g.y === y);
+const pierOf = (lv, c) => { for (let y = 0; y < lv.map.length; y++) { const x = lv.map[y].indexOf(c); if (x >= 0) return [x, y]; } return null; };
+const total = lv => (lv.map.join('').match(/[abc123]/g) || []).length;
+const need = (lv, c) => (lv.duo || []).includes(c) ? 2 : 1;        // сколько подарков пирс ждёт в один такт
+
+// Начальное состояние: буксир, подарки (цвет пирса c, лента r).
+function init(lv) {
+  const S = { lv, tug: [0, 0], gifts: [] };
+  lv.map.forEach((row, y) => [...row].forEach((ch, x) => {
+    if (ch === 'T') S.tug = [x, y];
+    if (/[abc]/.test(ch)) S.gifts.push({ x, y, c: ch.toUpperCase(), r: 1 });
+    if (/[123]/.test(ch)) S.gifts.push({ x, y, c: COLORS[ch - 1], r: 0 });
+  }));
+  return S;
+}
+// Клетки за кормой при шаге из A в направлении d: k = 1…R.
+const astern = (A, d, R) => Array.from({ length: R }, (_, i) => [A[0] - (i + 1) * d[0], A[1] - (i + 1) * d[1]]);
+const blocked = ch => ch === '#' || COLORS.includes(ch);           // камень и пирс подарок не принимает
+
+// Допустимые ходы: соседняя вода или пирс без подарка; линия за кормой должна иметь куда сдвинуться. Стоять можно всегда.
+function legal(S) {
+  const out = [], lv = S.lv, A = S.tug;
+  for (const [m, d] of Object.entries(DIRS)) {
+    const B = [A[0] + d[0], A[1] + d[1]], ch = cell(lv, ...B);
+    if (ch === '#' || ch === '~' || occ(S.gifts, ...B)) continue;
+    const line = astern(A, d, lv.R);
+    if (line.some((L, i) => occ(S.gifts, ...L) && blocked(cell(lv, ...(i ? line[i - 1] : A))))) continue;
+    out.push(m);
+  }
+  return out.concat(PASS);
+}
+
+// Ход игрока (шаг буксира) и такт мира: буксировка → ходьба ленточных → приём.
+function apply(S, m) {
+  const lv = S.lv, A = S.tug, d = DIRS[m], gifts = S.gifts.map(g => ({ ...g }));
+  let tug = A;
+  if (d) {
+    tug = [A[0] + d[0], A[1] + d[1]];
+    const line = astern(A, d, lv.R);
+    gifts.forEach(g => { const i = line.findIndex(L => L[0] === g.x && L[1] === g.y); if (i >= 0) { const to = i ? line[i - 1] : A; g.x = to[0]; g.y = to[1]; g.r = 0; } });
+  }
+  for (const g of gifts.filter(g => g.r).sort((p, q) => p.y - q.y || p.x - q.x)) {   // сверху вниз, слева направо
+    const P = pierOf(lv, g.c); if (!P || P[0] !== g.x && P[1] !== g.y) continue;      // нет общей линии — стоит
+    const t = [g.x + Math.sign(P[0] - g.x), g.y + Math.sign(P[1] - g.y)];
+    if (blocked(cell(lv, ...t)) || occ(gifts, ...t) || t[0] === tug[0] && t[1] === tug[1]) continue; // занято — ждёт
+    g.x = t[0]; g.y = t[1];
+  }
+  // Приём: вплотную к своему пирсу; пирс из lv.duo принимает, только когда оба его подарка стоят у него в один такт.
+  const near = (g, P) => !!P && Math.abs(g.x - P[0]) + Math.abs(g.y - P[1]) === 1;
+  const rest = gifts.filter(g => { const P = pierOf(lv, g.c); return !near(g, P) || gifts.filter(h => h.c === g.c && near(h, P)).length < need(lv, g.c); });
+  return { lv, tug, gifts: rest };
+}
+
+const won = S => S.gifts.length === 0;
+const over = S => won(S) || legal(S).length === 0;
+// В ключе — всё, от чего зависит будущее: буксир и каждый подарок (цвет, клетка, лента).
+const key = S => S.tug.join(',') + '|' + S.gifts.map(g => `${g.c}${g.x},${g.y},${g.r}`).sort().join(';');
+
+const LEGEND = 'T буксир  a b подарки с лентой (буква = цвет пирса)  1 2 те же подарки без ленты (груз)  A B пирсы  # камень  ~ мелководье (буксир не ходит, подарки ходят)  . вода';
+function render(S) {
+  const pic = S.lv.map.map((row, y) => [...row].map((ch, x) => {
+    if (x === S.tug[0] && y === S.tug[1]) return 'T';
+    const g = giftAt(S, x, y); if (g) return g.r ? g.c.toLowerCase() : String(COLORS.indexOf(g.c) + 1);
+    return /[Tabc123]/.test(ch) ? '.' : ch; }).join(''));
+  const duo = (S.lv.duo || []).length ? `  пирс ${S.lv.duo.join('')} принимает, только когда оба его подарка у него` : '';
+  return `принято ${total(S.lv) - S.gifts.length} из ${total(S.lv)}\n` + pic.join('\n') + '\n' + LEGEND + duo;
+}
+// «Подарки у пирсов X из K» — сколько принято; пойманный ленточный числа не меняет.
+const score = S => total(S.lv) - S.gifts.length;
+
+module.exports = {
+  levels, init, legal, apply, won, over, key, render, score,
+  moveName: m => m,
+  // Главный параметр: длина троса.
+  PARAM: { name: 'длина троса R', get: lv => lv.R, set: (lv, v) => ({ ...lv, R: v }) },
+  // Элементы роста: мелководье — strip делает его водой.
+  ELEMENTS: [{ name: 'мелководье', strip: lv => ({ ...lv, map: lv.map.map(r => r.replace(/~/g, '.')) }) },
+             { name: 'пирс на два подарка', strip: lv => ({ ...lv, duo: [] }) }],
+  PASS,
+};
+const SK = module.exports;
+// ===== mechanics/gift-tug/levels.js — дословно =====
+const EXTRA_LEVELS = (function (module) {
+// Дополнительные уровни «Буксира подарков» (этап 6) — сверх трёх из skeleton.js; тот же вид данных, та же логика.
+// Проверяет ведущий: node pipeline2/tools/skeleton_check.js gift-tug --levels mechanics/gift-tug/levels.js → levels.json.
+// Числа уровней — в levels.json; в spec.md эти уровни перечислены идеями. По одной новой идее на уровень.
+module.exports = [
+  // 4. «Через заросли»: банка мелководья делит канал — ленточный перейдёт её сам, буксир не войдёт:
+  //    груз объезжай тросом по чистой воде и подводи к пирсу сбоку.
+  { id: 'через заросли', R: 1, map: ['......', '.a~~.A', '..~~..', '..1...', '......', '.T....'] },
+
+  // 5. «Пирс ждёт двоих»: пирс принимает, только когда у него оба подарка. Ленточный встанет у пирса первым
+  //    и будет ждать — второго (груз) приведи тросом с другого края канала.
+  { id: 'пирс ждёт двоих', R: 1, duo: ['A'], map: ['......', '..A...', '......', '..a...', '1...T.'] },
+
+  // 6. «Длинный трос»: трос в три клетки берёт всю линию — одним шагом цепочка из двух грузов едет разом;
+  //    развези их по своим пристаням: поворот тяги отцепляет хвост.
+  { id: 'длинный трос', R: 3, map: ['.B..A.', '......', 'b1....', '..T...', '......'] },
+
+  // 7. «Диагональ»: подарок не на одной линии с пирсом сам не пойдёт никогда — поймай его тросом
+  //    и обкати угол: камень перегораживает прямой проезд вдоль ряда.
+  { id: 'диагональ', R: 1, map: ['......', '.A....', '..#.a.', '......', '...1..', '..T...'] },
+
+  // 8. «Слепой трос»: по ряду, где стоит груз-подарок, сам идёт ленточный к своему пирсу — тяни так,
+  //    чтобы трос его не задел: подними груз с его дороги, дай ленточному пройти, потом веди.
+  { id: 'слепой трос', R: 2, map: ['......', '.....A', 'B.1.b.', '......', 'T.....'] },
+
+  // 9. «Выпускной»: всё вместе — ленточный идёт сам через мелководье к пирсу B, у пирса A ждут двоих:
+  //    один встанет сам, второй — груз с другого края; камень в нижнем ряду не пускает трос напрямик.
+  { id: 'выпускной', R: 2, duo: ['A'], map: ['.B....', '..~...', '.b....', '...aA.', '..#...', '1T~...'] },
+];
+return module.exports;
+})({ exports: {} });
+// ===== prototypes/gift-tug/assets.svg — лист спрайтов целиком (сетка 128×128) =====
+const ASSETS_SVG = "\u003c?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"768\" height=\"512\" viewBox=\"0 0 768 512\" role=\"img\" aria-labelledby=\"sheet-title sheet-desc\">\n\u003ctitle id=\"sheet-title\">Буксир подарков — 24 спрайта\u003c/title>\n\u003cdesc id=\"sheet-desc\">Шесть столбцов, четыре ряда. Ячейка 128×128. Прозрачный фон, вид сверху. Бирюзовый ромб — адрес A, сиреневый круг — адрес B. Янтарный используется исключительно для троса и последствий его захвата. Лента светлая: с ней подарок ходит сам, без неё только буксируется. Камень и запрет обозначены серо-зелёным, без сигнального цвета.\u003c/desc>\n\u003c!-- ATLAS / pixels / origin top-left / cell 128 x 128 / columns 6 / rows 4\nid                         x    y    width height  name\nwater                         0    0    128    128  Вода\nshallows                    128    0    128    128  Мелководье\nrock                        256    0    128    128  Камень\npier-a                      384    0    128    128  Пирс A\npier-b                      512    0    128    128  Пирс B\npier-a-duo-empty            640    0    128    128  Пирс A на двоих: ждёт обоих\npier-a-duo-waiting            0  128    128    128  Пирс A на двоих: один рядом\npier-a-duo-ready            128  128    128    128  Пирс A на двоих: оба приняты\ngift-a-ribbon               256  128    128    128  Подарок A с лентой\ngift-a-cargo                384  128    128    128  Груз A без ленты\ngift-b-ribbon               512  128    128    128  Подарок B с лентой\ngift-b-cargo                640  128    128    128  Груз B без ленты\ntug-up                        0  256    128    128  Буксир вверх\ntug-right                   128  256    128    128  Буксир вправо\ntug-down                    256  256    128    128  Буксир вниз\ntug-left                    384  256    128    128  Буксир влево\ntow-cell                    512  256    128    128  Клетка линии троса\ntow-link                    640  256    128    128  Горизонтальный трос\nstep-arrow                    0  384    128    128  Стрелка шага буксира: вправо\nself-arrow                  128  384    128    128  Самостоятельный шаг: вправо\nstep-blocked                256  384    128    128  Недопустимый шаг\nidle                        384  384    128    128  Стоять: такт идёт\nribbon-loss                 512  384    128    128  Захват тросом: лента снята\nreceived                    640  384    128    128  Приём завершён\nAll shapes, including strokes, stay inside their cell. Each sprite is self-contained.\nTug nose = movement direction; tow previews originate behind the OLD tug cell.\nArrow sprites face right; rotate around their cell centre for other directions.\nDuo slots describe gifts adjacent to the pier; they are not gifts inside the pier.\nNo persistent rope: tow-cell / tow-link are previews for the selected next move.\n-->\n\u003c!-- SPRITE water: x=0 y=0 width=128 height=128; Вода -->\n\u003cg id=\"water\" data-sprite=\"true\" data-x=\"0\" data-y=\"0\" data-width=\"128\" data-height=\"128\" transform=\"translate(0 0)\">\u003crect x=\"0\" y=\"0\" width=\"128\" height=\"128\" rx=\"0\" fill=\"#dfece9\" />\u003cpath d=\"M17 36q9-5 18 0m48 50q9-5 18 0\" fill=\"none\" stroke=\"#c3d8d3\" stroke-width=\"2\" stroke-linecap=\"round\"/>\u003c/g>\n\u003c!-- SPRITE shallows: x=128 y=0 width=128 height=128; Мелководье -->\n\u003cg id=\"shallows\" data-sprite=\"true\" data-x=\"128\" data-y=\"0\" data-width=\"128\" data-height=\"128\" transform=\"translate(128 0)\">\u003crect x=\"0\" y=\"0\" width=\"128\" height=\"128\" rx=\"0\" fill=\"#d4e1d7\" />\u003cpath d=\"M15 91l5-23 6 23m12-43 4-20 6 20m36 53 6-22 5 22m2-54 6-17 4 17\" fill=\"none\" stroke=\"#8ea69b\" stroke-width=\"3\" stroke-linecap=\"round\"/>\u003cpath d=\"M16 107h28m24-51h22\" fill=\"none\" stroke=\"#b2c8bd\" stroke-width=\"2\" stroke-linecap=\"round\"/>\u003c/g>\n\u003c!-- SPRITE rock: x=256 y=0 width=128 height=128; Камень -->\n\u003cg id=\"rock\" data-sprite=\"true\" data-x=\"256\" data-y=\"0\" data-width=\"128\" data-height=\"128\" transform=\"translate(256 0)\">\u003cellipse cx=\"66\" cy=\"100\" rx=\"48\" ry=\"11\" fill=\"#29474e\" opacity=\".1\"/>\u003cpath d=\"M18 82l11-44 30-17 38 17 14 43-23 21-49-3Z\" fill=\"#929e9b\"/>\u003cpath d=\"M29 38l30-17 38 17-29 15Z\" fill=\"#b4beb7\"/>\u003cpath d=\"M68 53L58 81l30 21 23-21-14-43Z\" fill=\"#748782\"/>\u003c/g>\n\u003c!-- SPRITE pier-a: x=384 y=0 width=128 height=128; Пирс A -->\n\u003cg id=\"pier-a\" data-sprite=\"true\" data-x=\"384\" data-y=\"0\" data-width=\"128\" data-height=\"128\" transform=\"translate(384 0)\">\u003crect x=\"13\" y=\"13\" width=\"102\" height=\"104\" rx=\"15\" fill=\"#aebeb7\" />\u003crect x=\"20\" y=\"16\" width=\"88\" height=\"96\" rx=\"9\" fill=\"#cbd5cd\" />\u003cpath d=\"M24 38L104 38\" fill=\"none\" stroke=\"#a8b9b0\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003cpath d=\"M24 58L104 58\" fill=\"none\" stroke=\"#a8b9b0\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003cpath d=\"M24 78L104 78\" fill=\"none\" stroke=\"#a8b9b0\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003cpath d=\"M24 98L104 98\" fill=\"none\" stroke=\"#a8b9b0\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003crect x=\"42\" y=\"19\" width=\"44\" height=\"34\" rx=\"7\" fill=\"#497d75\" />\u003cpath d=\"M64 28l8 8-8 8-8-8Z\" fill=\"#f6faf7\"/>\u003ccircle cx=\"20\" cy=\"22\" r=\"5\" fill=\"#29474e\"/>\u003ccircle cx=\"108\" cy=\"22\" r=\"5\" fill=\"#29474e\"/>\u003crect x=\"46\" y=\"69\" width=\"36\" height=\"30\" rx=\"6\" fill=\"none\" stroke=\"#497d75\" stroke-width=\"3\" stroke-dasharray=\"4 4\"/>\u003c/g>\n\u003c!-- SPRITE pier-b: x=512 y=0 width=128 height=128; Пирс B -->\n\u003cg id=\"pier-b\" data-sprite=\"true\" data-x=\"512\" data-y=\"0\" data-width=\"128\" data-height=\"128\" transform=\"translate(512 0)\">\u003crect x=\"13\" y=\"13\" width=\"102\" height=\"104\" rx=\"15\" fill=\"#aebeb7\" />\u003crect x=\"20\" y=\"16\" width=\"88\" height=\"96\" rx=\"9\" fill=\"#cbd5cd\" />\u003cpath d=\"M24 38L104 38\" fill=\"none\" stroke=\"#a8b9b0\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003cpath d=\"M24 58L104 58\" fill=\"none\" stroke=\"#a8b9b0\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003cpath d=\"M24 78L104 78\" fill=\"none\" stroke=\"#a8b9b0\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003cpath d=\"M24 98L104 98\" fill=\"none\" stroke=\"#a8b9b0\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003crect x=\"42\" y=\"19\" width=\"44\" height=\"34\" rx=\"7\" fill=\"#7e7399\" />\u003ccircle cx=\"64\" cy=\"36\" r=\"8\" fill=\"#f6faf7\"/>\u003ccircle cx=\"20\" cy=\"22\" r=\"5\" fill=\"#29474e\"/>\u003ccircle cx=\"108\" cy=\"22\" r=\"5\" fill=\"#29474e\"/>\u003crect x=\"46\" y=\"69\" width=\"36\" height=\"30\" rx=\"6\" fill=\"none\" stroke=\"#7e7399\" stroke-width=\"3\" stroke-dasharray=\"4 4\"/>\u003c/g>\n\u003c!-- SPRITE pier-a-duo-empty: x=640 y=0 width=128 height=128; Пирс A на двоих: ждёт обоих -->\n\u003cg id=\"pier-a-duo-empty\" data-sprite=\"true\" data-x=\"640\" data-y=\"0\" data-width=\"128\" data-height=\"128\" transform=\"translate(640 0)\">\u003crect x=\"13\" y=\"13\" width=\"102\" height=\"104\" rx=\"15\" fill=\"#aebeb7\" />\u003crect x=\"20\" y=\"16\" width=\"88\" height=\"96\" rx=\"9\" fill=\"#cbd5cd\" />\u003cpath d=\"M24 38L104 38\" fill=\"none\" stroke=\"#a8b9b0\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003cpath d=\"M24 58L104 58\" fill=\"none\" stroke=\"#a8b9b0\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003cpath d=\"M24 78L104 78\" fill=\"none\" stroke=\"#a8b9b0\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003cpath d=\"M24 98L104 98\" fill=\"none\" stroke=\"#a8b9b0\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003crect x=\"42\" y=\"19\" width=\"44\" height=\"34\" rx=\"7\" fill=\"#497d75\" />\u003cpath d=\"M64 28l8 8-8 8-8-8Z\" fill=\"#f6faf7\"/>\u003ccircle cx=\"20\" cy=\"22\" r=\"5\" fill=\"#29474e\"/>\u003ccircle cx=\"108\" cy=\"22\" r=\"5\" fill=\"#29474e\"/>\u003crect x=\"31\" y=\"70\" width=\"29\" height=\"29\" rx=\"6\" fill=\"none\" stroke=\"#497d75\" stroke-width=\"3\" stroke-dasharray=\"4 4\"/>\u003crect x=\"68\" y=\"70\" width=\"29\" height=\"29\" rx=\"6\" fill=\"none\" stroke=\"#497d75\" stroke-width=\"3\" stroke-dasharray=\"4 4\"/>\u003c/g>\n\u003c!-- SPRITE pier-a-duo-waiting: x=0 y=128 width=128 height=128; Пирс A на двоих: один рядом -->\n\u003cg id=\"pier-a-duo-waiting\" data-sprite=\"true\" data-x=\"0\" data-y=\"128\" data-width=\"128\" data-height=\"128\" transform=\"translate(0 128)\">\u003crect x=\"13\" y=\"13\" width=\"102\" height=\"104\" rx=\"15\" fill=\"#aebeb7\" />\u003crect x=\"20\" y=\"16\" width=\"88\" height=\"96\" rx=\"9\" fill=\"#cbd5cd\" />\u003cpath d=\"M24 38L104 38\" fill=\"none\" stroke=\"#a8b9b0\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003cpath d=\"M24 58L104 58\" fill=\"none\" stroke=\"#a8b9b0\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003cpath d=\"M24 78L104 78\" fill=\"none\" stroke=\"#a8b9b0\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003cpath d=\"M24 98L104 98\" fill=\"none\" stroke=\"#a8b9b0\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003crect x=\"42\" y=\"19\" width=\"44\" height=\"34\" rx=\"7\" fill=\"#497d75\" />\u003cpath d=\"M64 28l8 8-8 8-8-8Z\" fill=\"#f6faf7\"/>\u003ccircle cx=\"20\" cy=\"22\" r=\"5\" fill=\"#29474e\"/>\u003ccircle cx=\"108\" cy=\"22\" r=\"5\" fill=\"#29474e\"/>\u003crect x=\"31\" y=\"70\" width=\"29\" height=\"29\" rx=\"6\" fill=\"#497d75\" stroke=\"#497d75\" stroke-width=\"3\" />\u003cpath d=\"M37 84l5 5 10-12\" fill=\"none\" stroke=\"#f6faf7\" stroke-width=\"3\" stroke-linecap=\"round\"/>\u003crect x=\"68\" y=\"70\" width=\"29\" height=\"29\" rx=\"6\" fill=\"none\" stroke=\"#497d75\" stroke-width=\"3\" stroke-dasharray=\"4 4\"/>\u003c/g>\n\u003c!-- SPRITE pier-a-duo-ready: x=128 y=128 width=128 height=128; Пирс A на двоих: оба приняты -->\n\u003cg id=\"pier-a-duo-ready\" data-sprite=\"true\" data-x=\"128\" data-y=\"128\" data-width=\"128\" data-height=\"128\" transform=\"translate(128 128)\">\u003crect x=\"13\" y=\"13\" width=\"102\" height=\"104\" rx=\"15\" fill=\"#aebeb7\" />\u003crect x=\"20\" y=\"16\" width=\"88\" height=\"96\" rx=\"9\" fill=\"#cbd5cd\" />\u003cpath d=\"M24 38L104 38\" fill=\"none\" stroke=\"#a8b9b0\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003cpath d=\"M24 58L104 58\" fill=\"none\" stroke=\"#a8b9b0\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003cpath d=\"M24 78L104 78\" fill=\"none\" stroke=\"#a8b9b0\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003cpath d=\"M24 98L104 98\" fill=\"none\" stroke=\"#a8b9b0\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003crect x=\"42\" y=\"19\" width=\"44\" height=\"34\" rx=\"7\" fill=\"#497d75\" />\u003cpath d=\"M64 28l8 8-8 8-8-8Z\" fill=\"#f6faf7\"/>\u003ccircle cx=\"20\" cy=\"22\" r=\"5\" fill=\"#29474e\"/>\u003ccircle cx=\"108\" cy=\"22\" r=\"5\" fill=\"#29474e\"/>\u003crect x=\"31\" y=\"70\" width=\"29\" height=\"29\" rx=\"6\" fill=\"#497d75\" stroke=\"#497d75\" stroke-width=\"3\" />\u003cpath d=\"M37 84l5 5 10-12\" fill=\"none\" stroke=\"#f6faf7\" stroke-width=\"3\" stroke-linecap=\"round\"/>\u003crect x=\"68\" y=\"70\" width=\"29\" height=\"29\" rx=\"6\" fill=\"#497d75\" stroke=\"#497d75\" stroke-width=\"3\" />\u003cpath d=\"M74 84l5 5 10-12\" fill=\"none\" stroke=\"#f6faf7\" stroke-width=\"3\" stroke-linecap=\"round\"/>\u003c/g>\n\u003c!-- SPRITE gift-a-ribbon: x=256 y=128 width=128 height=128; Подарок A с лентой -->\n\u003cg id=\"gift-a-ribbon\" data-sprite=\"true\" data-x=\"256\" data-y=\"128\" data-width=\"128\" data-height=\"128\" transform=\"translate(256 128)\">\u003cellipse cx=\"64\" cy=\"103\" rx=\"40\" ry=\"8\" fill=\"#29474e\" opacity=\".10\"/>\u003crect x=\"26\" y=\"35\" width=\"76\" height=\"65\" rx=\"10\" fill=\"#497d75\" />\u003crect x=\"22\" y=\"29\" width=\"84\" height=\"23\" rx=\"7\" fill=\"#b8d6cc\" />\u003cpath d=\"M29 53L99 53\" fill=\"none\" stroke=\"#497d75\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003cpath d=\"M85 78l8 8-8 8-8-8Z\" fill=\"#f6faf7\"/>\u003cpath d=\"M58 30h12v70H58Z\" fill=\"#f6faf7\"/>\u003cpath d=\"M28 66h72v10H28Z\" fill=\"#f6faf7\"/>\u003cpath d=\"M63 29C28 31 37 8 49 15L63 29C99 31 90 8 77 15L63 29Z\" fill=\"none\" stroke=\"#f6faf7\" stroke-width=\"7\" stroke-linejoin=\"round\"/>\u003ccircle cx=\"64\" cy=\"29\" r=\"5\" fill=\"#f6faf7\"/>\u003c/g>\n\u003c!-- SPRITE gift-a-cargo: x=384 y=128 width=128 height=128; Груз A без ленты -->\n\u003cg id=\"gift-a-cargo\" data-sprite=\"true\" data-x=\"384\" data-y=\"128\" data-width=\"128\" data-height=\"128\" transform=\"translate(384 128)\">\u003cellipse cx=\"64\" cy=\"103\" rx=\"40\" ry=\"8\" fill=\"#29474e\" opacity=\".10\"/>\u003crect x=\"26\" y=\"35\" width=\"76\" height=\"65\" rx=\"10\" fill=\"#497d75\" />\u003crect x=\"22\" y=\"29\" width=\"84\" height=\"23\" rx=\"7\" fill=\"#b8d6cc\" />\u003cpath d=\"M29 53L99 53\" fill=\"none\" stroke=\"#497d75\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003cpath d=\"M85 78l8 8-8 8-8-8Z\" fill=\"#f6faf7\"/>\u003cpath d=\"M40 37L86 37\" fill=\"none\" stroke=\"#497d75\" stroke-width=\"3\" stroke-linecap=\"round\" />\u003c/g>\n\u003c!-- SPRITE gift-b-ribbon: x=512 y=128 width=128 height=128; Подарок B с лентой -->\n\u003cg id=\"gift-b-ribbon\" data-sprite=\"true\" data-x=\"512\" data-y=\"128\" data-width=\"128\" data-height=\"128\" transform=\"translate(512 128)\">\u003cellipse cx=\"64\" cy=\"103\" rx=\"40\" ry=\"8\" fill=\"#29474e\" opacity=\".10\"/>\u003crect x=\"26\" y=\"35\" width=\"76\" height=\"65\" rx=\"10\" fill=\"#7e7399\" />\u003crect x=\"22\" y=\"29\" width=\"84\" height=\"23\" rx=\"7\" fill=\"#d5cce3\" />\u003cpath d=\"M29 53L99 53\" fill=\"none\" stroke=\"#7e7399\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003ccircle cx=\"85\" cy=\"86\" r=\"8\" fill=\"#f6faf7\"/>\u003cpath d=\"M58 30h12v70H58Z\" fill=\"#f6faf7\"/>\u003cpath d=\"M28 66h72v10H28Z\" fill=\"#f6faf7\"/>\u003cpath d=\"M63 29C28 31 37 8 49 15L63 29C99 31 90 8 77 15L63 29Z\" fill=\"none\" stroke=\"#f6faf7\" stroke-width=\"7\" stroke-linejoin=\"round\"/>\u003ccircle cx=\"64\" cy=\"29\" r=\"5\" fill=\"#f6faf7\"/>\u003c/g>\n\u003c!-- SPRITE gift-b-cargo: x=640 y=128 width=128 height=128; Груз B без ленты -->\n\u003cg id=\"gift-b-cargo\" data-sprite=\"true\" data-x=\"640\" data-y=\"128\" data-width=\"128\" data-height=\"128\" transform=\"translate(640 128)\">\u003cellipse cx=\"64\" cy=\"103\" rx=\"40\" ry=\"8\" fill=\"#29474e\" opacity=\".10\"/>\u003crect x=\"26\" y=\"35\" width=\"76\" height=\"65\" rx=\"10\" fill=\"#7e7399\" />\u003crect x=\"22\" y=\"29\" width=\"84\" height=\"23\" rx=\"7\" fill=\"#d5cce3\" />\u003cpath d=\"M29 53L99 53\" fill=\"none\" stroke=\"#7e7399\" stroke-width=\"2\" stroke-linecap=\"round\" />\u003ccircle cx=\"85\" cy=\"86\" r=\"8\" fill=\"#f6faf7\"/>\u003cpath d=\"M40 37L86 37\" fill=\"none\" stroke=\"#7e7399\" stroke-width=\"3\" stroke-linecap=\"round\" />\u003c/g>\n\u003c!-- SPRITE tug-up: x=0 y=256 width=128 height=128; Буксир вверх -->\n\u003cg id=\"tug-up\" data-sprite=\"true\" data-x=\"0\" data-y=\"256\" data-width=\"128\" data-height=\"128\" transform=\"translate(0 256)\">\u003cellipse cx=\"64\" cy=\"71\" rx=\"39\" ry=\"48\" fill=\"#29474e\" opacity=\".10\"/>\u003cpath d=\"M64 12C45 21 29 43 29 71v29q35 15 70 0V71c0-28-16-50-35-59Z\" fill=\"#29474e\"/>\u003cpath d=\"M64 22C50 32 40 48 40 65h48C88 48 78 32 64 22Z\" fill=\"#668d8d\"/>\u003crect x=\"43\" y=\"48\" width=\"42\" height=\"35\" rx=\"9\" fill=\"#f6faf7\" />\u003crect x=\"49\" y=\"53\" width=\"30\" height=\"13\" rx=\"4\" fill=\"#789a9a\" />\u003crect x=\"52\" y=\"77\" width=\"24\" height=\"20\" rx=\"5\" fill=\"#bccbc3\" />\u003cpath d=\"M42 102L86 102\" fill=\"none\" stroke=\"#b3c8c1\" stroke-width=\"4\" stroke-linecap=\"round\" />\u003ccircle cx=\"64\" cy=\"109\" r=\"5\" fill=\"#f6faf7\"/>\u003c/g>\n\u003c!-- SPRITE tug-right: x=128 y=256 width=128 height=128; Буксир вправо -->\n\u003cg id=\"tug-right\" data-sprite=\"true\" data-x=\"128\" data-y=\"256\" data-width=\"128\" data-height=\"128\" transform=\"translate(128 256)\">\u003cg transform=\"rotate(90 64 64)\">\u003cellipse cx=\"64\" cy=\"71\" rx=\"39\" ry=\"48\" fill=\"#29474e\" opacity=\".10\"/>\u003cpath d=\"M64 12C45 21 29 43 29 71v29q35 15 70 0V71c0-28-16-50-35-59Z\" fill=\"#29474e\"/>\u003cpath d=\"M64 22C50 32 40 48 40 65h48C88 48 78 32 64 22Z\" fill=\"#668d8d\"/>\u003crect x=\"43\" y=\"48\" width=\"42\" height=\"35\" rx=\"9\" fill=\"#f6faf7\" />\u003crect x=\"49\" y=\"53\" width=\"30\" height=\"13\" rx=\"4\" fill=\"#789a9a\" />\u003crect x=\"52\" y=\"77\" width=\"24\" height=\"20\" rx=\"5\" fill=\"#bccbc3\" />\u003cpath d=\"M42 102L86 102\" fill=\"none\" stroke=\"#b3c8c1\" stroke-width=\"4\" stroke-linecap=\"round\" />\u003ccircle cx=\"64\" cy=\"109\" r=\"5\" fill=\"#f6faf7\"/>\u003c/g>\u003c/g>\n\u003c!-- SPRITE tug-down: x=256 y=256 width=128 height=128; Буксир вниз -->\n\u003cg id=\"tug-down\" data-sprite=\"true\" data-x=\"256\" data-y=\"256\" data-width=\"128\" data-height=\"128\" transform=\"translate(256 256)\">\u003cg transform=\"rotate(180 64 64)\">\u003cellipse cx=\"64\" cy=\"71\" rx=\"39\" ry=\"48\" fill=\"#29474e\" opacity=\".10\"/>\u003cpath d=\"M64 12C45 21 29 43 29 71v29q35 15 70 0V71c0-28-16-50-35-59Z\" fill=\"#29474e\"/>\u003cpath d=\"M64 22C50 32 40 48 40 65h48C88 48 78 32 64 22Z\" fill=\"#668d8d\"/>\u003crect x=\"43\" y=\"48\" width=\"42\" height=\"35\" rx=\"9\" fill=\"#f6faf7\" />\u003crect x=\"49\" y=\"53\" width=\"30\" height=\"13\" rx=\"4\" fill=\"#789a9a\" />\u003crect x=\"52\" y=\"77\" width=\"24\" height=\"20\" rx=\"5\" fill=\"#bccbc3\" />\u003cpath d=\"M42 102L86 102\" fill=\"none\" stroke=\"#b3c8c1\" stroke-width=\"4\" stroke-linecap=\"round\" />\u003ccircle cx=\"64\" cy=\"109\" r=\"5\" fill=\"#f6faf7\"/>\u003c/g>\u003c/g>\n\u003c!-- SPRITE tug-left: x=384 y=256 width=128 height=128; Буксир влево -->\n\u003cg id=\"tug-left\" data-sprite=\"true\" data-x=\"384\" data-y=\"256\" data-width=\"128\" data-height=\"128\" transform=\"translate(384 256)\">\u003cg transform=\"rotate(270 64 64)\">\u003cellipse cx=\"64\" cy=\"71\" rx=\"39\" ry=\"48\" fill=\"#29474e\" opacity=\".10\"/>\u003cpath d=\"M64 12C45 21 29 43 29 71v29q35 15 70 0V71c0-28-16-50-35-59Z\" fill=\"#29474e\"/>\u003cpath d=\"M64 22C50 32 40 48 40 65h48C88 48 78 32 64 22Z\" fill=\"#668d8d\"/>\u003crect x=\"43\" y=\"48\" width=\"42\" height=\"35\" rx=\"9\" fill=\"#f6faf7\" />\u003crect x=\"49\" y=\"53\" width=\"30\" height=\"13\" rx=\"4\" fill=\"#789a9a\" />\u003crect x=\"52\" y=\"77\" width=\"24\" height=\"20\" rx=\"5\" fill=\"#bccbc3\" />\u003cpath d=\"M42 102L86 102\" fill=\"none\" stroke=\"#b3c8c1\" stroke-width=\"4\" stroke-linecap=\"round\" />\u003ccircle cx=\"64\" cy=\"109\" r=\"5\" fill=\"#f6faf7\"/>\u003c/g>\u003c/g>\n\u003c!-- SPRITE tow-cell: x=512 y=256 width=128 height=128; Клетка линии троса -->\n\u003cg id=\"tow-cell\" data-sprite=\"true\" data-x=\"512\" data-y=\"256\" data-width=\"128\" data-height=\"128\" transform=\"translate(512 256)\">\u003crect x=\"6\" y=\"6\" width=\"116\" height=\"116\" rx=\"14\" fill=\"#faebd5\" fill-opacity=\".68\" stroke=\"#b97829\" stroke-width=\"3\" stroke-dasharray=\"9 6\"/>\u003c/g>\n\u003c!-- SPRITE tow-link: x=640 y=256 width=128 height=128; Горизонтальный трос -->\n\u003cg id=\"tow-link\" data-sprite=\"true\" data-x=\"640\" data-y=\"256\" data-width=\"128\" data-height=\"128\" transform=\"translate(640 256)\">\u003cpath d=\"M9 64L119 64\" fill=\"none\" stroke=\"#b97829\" stroke-width=\"5\" stroke-linecap=\"round\" />\u003ccircle cx=\"11\" cy=\"64\" r=\"5\" fill=\"#b97829\"/>\u003ccircle cx=\"117\" cy=\"64\" r=\"5\" fill=\"#b97829\"/>\u003c/g>\n\u003c!-- SPRITE step-arrow: x=0 y=384 width=128 height=128; Стрелка шага буксира: вправо -->\n\u003cg id=\"step-arrow\" data-sprite=\"true\" data-x=\"0\" data-y=\"384\" data-width=\"128\" data-height=\"128\" transform=\"translate(0 384)\">\u003cpath d=\"M19 64h84m-24-24 24 24-24 24\" fill=\"none\" stroke=\"#29474e\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003c/g>\n\u003c!-- SPRITE self-arrow: x=128 y=384 width=128 height=128; Самостоятельный шаг: вправо -->\n\u003cg id=\"self-arrow\" data-sprite=\"true\" data-x=\"128\" data-y=\"384\" data-width=\"128\" data-height=\"128\" transform=\"translate(128 384)\">\u003cpath d=\"M19 64h80\" fill=\"none\" stroke=\"#68807e\" stroke-width=\"4\" stroke-dasharray=\"5 8\" stroke-linecap=\"round\"/>\u003cpath d=\"M82 48l17 16-17 16\" fill=\"none\" stroke=\"#68807e\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003c/g>\n\u003c!-- SPRITE step-blocked: x=256 y=384 width=128 height=128; Недопустимый шаг -->\n\u003cg id=\"step-blocked\" data-sprite=\"true\" data-x=\"256\" data-y=\"384\" data-width=\"128\" data-height=\"128\" transform=\"translate(256 384)\">\u003ccircle cx=\"64\" cy=\"64\" r=\"34\" fill=\"#f6faf7\" fill-opacity=\".9\" stroke=\"#29474e\" stroke-width=\"4\"/>\u003cpath d=\"M42 86l44-44\" fill=\"none\" stroke=\"#29474e\" stroke-width=\"5\"/>\u003c/g>\n\u003c!-- SPRITE idle: x=384 y=384 width=128 height=128; Стоять: такт идёт -->\n\u003cg id=\"idle\" data-sprite=\"true\" data-x=\"384\" data-y=\"384\" data-width=\"128\" data-height=\"128\" transform=\"translate(384 384)\">\u003ccircle cx=\"64\" cy=\"64\" r=\"38\" fill=\"#f6faf7\" stroke=\"#29474e\" stroke-width=\"3\"/>\u003crect x=\"49\" y=\"44\" width=\"10\" height=\"40\" rx=\"3\" fill=\"#29474e\" />\u003crect x=\"69\" y=\"44\" width=\"10\" height=\"40\" rx=\"3\" fill=\"#29474e\" />\u003c/g>\n\u003c!-- SPRITE ribbon-loss: x=512 y=384 width=128 height=128; Захват тросом: лента снята -->\n\u003cg id=\"ribbon-loss\" data-sprite=\"true\" data-x=\"512\" data-y=\"384\" data-width=\"128\" data-height=\"128\" transform=\"translate(512 384)\">\u003cpath d=\"M55 61C20 63 29 29 46 44l9 17m18 0c35 2 26-32 9-17l-9 17M52 67l-8 26m31-26 8 26\" fill=\"none\" stroke=\"#b97829\" stroke-width=\"7\" stroke-linecap=\"round\"/>\u003cpath d=\"M70 33L58 55l14 9-15 24\" fill=\"none\" stroke=\"#b97829\" stroke-width=\"4\" stroke-linecap=\"round\"/>\u003c/g>\n\u003c!-- SPRITE received: x=640 y=384 width=128 height=128; Приём завершён -->\n\u003cg id=\"received\" data-sprite=\"true\" data-x=\"640\" data-y=\"384\" data-width=\"128\" data-height=\"128\" transform=\"translate(640 384)\">\u003ccircle cx=\"64\" cy=\"64\" r=\"41\" fill=\"#f6faf7\" stroke=\"#68807e\" stroke-width=\"3\"/>\u003cpath d=\"M41 64l16 16 31-35\" fill=\"none\" stroke=\"#29474e\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003c/g>\n\u003c/svg>\n";
+
+// правила скелета (DIRS, PASS, COLORS, levels, init, legal, apply, won, over, key, score, total, astern, cell, pierOf, giftAt …)
+// объявлены выше дословно и видны дальше по области видимости; здесь только имя хода
+const moveName = SK.moveName;
+
+// ===== Партия, журнал плейтеста и хук window.GIFT_TUG — без экрана =====
+main();
+
+function main() {
+  const ALL = levels.concat(EXTRA_LEVELS);
+  // par и планы — из skeleton.json (уровни 1–3) и levels.json (уровни 4–9), skeleton_check 2
+  const REPORT = [
+    { par: 7, plan: ['вверх', 'влево', 'вниз', 'вправо', 'вверх', 'вправо', 'вправо'] },
+    { par: 10, plan: ['вверх', 'вниз', 'влево', 'вверх', 'вверх', 'вправо', 'вверх', 'вправо', 'вниз', 'вправо'] },
+    { par: 10, plan: ['вверх', 'стоять', 'вправо', 'влево', 'вправо', 'вниз', 'влево', 'вниз', 'вниз', 'вниз'] },
+    { par: 10, plan: ['вверх', 'вправо', 'вправо', 'вверх', 'вправо', 'вправо', 'вверх', 'влево', 'вверх', 'вверх'] },
+    { par: 9, plan: ['влево', 'влево', 'влево', 'вправо', 'вверх', 'влево', 'вверх', 'вверх', 'вверх'] },
+    { par: 13, plan: ['вверх', 'вверх', 'влево', 'вверх', 'влево', 'вниз', 'вверх', 'вправо', 'вправо', 'вниз', 'вправо', 'вправо', 'вправо'] },
+    { par: 15, plan: ['вверх', 'влево', 'влево', 'вверх', 'вправо', 'вверх', 'вверх', 'вправо', 'вправо', 'вправо', 'вверх', 'влево', 'вниз', 'влево', 'влево'] },
+    { par: 10, plan: ['вверх', 'вверх', 'вверх', 'вправо', 'вправо', 'вверх', 'вправо', 'вниз', 'вправо', 'вправо'] },
+    { par: 11, plan: ['вверх', 'влево', 'вверх', 'вверх', 'вверх', 'вправо', 'вниз', 'вправо', 'вправо', 'вправо', 'вправо'] },
+  ];
+  const ARROW = { вправо: '→', вниз: '↓', влево: '←', вверх: '↑', стоять: '·' };
+  const now = () => Date.now();
+  // журнал плейтеста — по разделу спеки: по уровню время до первой победы, ходы, отмены, рестарты, провалы, подсказки;
+  // отдельно: захваты ленточных (случайно ли: сам бы шёл дальше — и отмотан ли сразу), стоения после захвата (замечена ли потеря ленты),
+  // повторные положения (кружение вместо отмены)
+  const G = { level: 1, cur: init(ALL[0]), history: [], histMoves: [], focus: null, view: null, on: null, modal: false, lastMove: null, lastKind: 'load', ALL,
+    log: ALL.map((lv, i) => ({ n: i + 1, id: lv.id, loaded: false, moves: 0, stands: 0, standsAfterCatch: 0, movesAtWin: null, undos: 0, undoCatch: 0, undoWin: 0, undoPlain: 0, undoList: [],
+      restarts: 0, fails: 0, miss: { rock: 0, shallows: 0, gift: 0, line: 0, far: 0, edge: 0 }, hints: 0, won: false, winMs: null, accumMs: 0, sinceMs: null,
+      catches: [], accepts: [], repeats: 0, seen: new Set(), seq: [] })) };
+  // время уровня идёт, только пока страница видима и журнал не открыт
+  const active = () => (typeof document === 'undefined' || !document.hidden) && !G.modal;
+  const elapsed = r => r.accumMs + (r.sinceMs != null ? now() - r.sinceMs : 0);
+  const pause = r => { if (r.sinceMs != null) { r.accumMs += now() - r.sinceMs; r.sinceMs = null; } };
+  const resume = r => { if (r.sinceMs == null && active()) r.sinceMs = now(); };
+  G.pause = pause; G.resume = resume;
+  const emit = () => { if (G.on) G.on(); };
+
+  const state = () => {
+    const S = G.cur, w = won(S), o = over(S);
+    return { t: G.history.length, level: G.level, id: S.lv.id, intro: !!S.lv.intro, won: w, lost: false, over: o,
+      tug: S.tug.slice(), gifts: S.gifts.map(g => ({ x: g.x, y: g.y, c: g.c, r: g.r })), map: S.lv.map.slice(), R: S.lv.R, duo: (S.lv.duo || []).slice(),
+      score: score(S), total: total(S.lv) };
+  };
+
+  // копия состояния, где у каждого подарка есть id: apply растягивает подарок оператором ... — id переживает такт; нужно, чтобы сверить подарки до и после
+  const tagged = S => ({ ...S, gifts: S.gifts.map((g, i) => ({ ...g, id: i })) });
+  // что случится за такт хода m: кого трос накроет (и кто из них с лентой), кто пойдёт сам, кого примут
+  const events = (S, m) => {
+    const A = tagged(S), N = apply(A, m), out = { caught: [], pulled: [], self: [], accepted: [] };
+    const d = DIRS[m], line = d ? astern(S.tug, d, S.lv.R) : [];
+    A.gifts.forEach(o => {
+      const n = N.gifts.find(g => g.id === o.id);
+      const i = line.findIndex(L => L[0] === o.x && L[1] === o.y);
+      if (i >= 0) { out.pulled.push({ c: o.c, from: [o.x, o.y], to: n ? [n.x, n.y] : null }); if (o.r) out.caught.push({ c: o.c, from: [o.x, o.y] }); }
+      else if (o.r && n && (n.x !== o.x || n.y !== o.y)) out.self.push({ c: o.c, from: [o.x, o.y], to: [n.x, n.y] });
+      if (!n) out.accepted.push({ c: o.c, from: [o.x, o.y] });
+    });
+    return out;
+  };
+  G.events = events;
+
+  function journalText() {
+    const secs = ms => { const s = Math.round(ms / 1000); return s < 60 ? s + ' с' : Math.floor(s / 60) + ' мин ' + String(s % 60).padStart(2, '0') + ' с'; };
+    const L = ['Буксир подарков — журнал плейтеста, ' + new Date().toLocaleString('ru-RU')];
+    G.log.forEach((r, i) => {
+      if (!r.loaded) { L.push('Уровень ' + r.n + ' «' + r.id + '»: не начат'); return; }
+      const head = r.won ? 'первая победа за ' + secs(r.winMs) + ' · ходов до победы ' + r.movesAtWin : 'победы нет · на уровне ' + secs(elapsed(r));
+      const m = r.miss, miss = m.rock + m.shallows + m.gift + m.line + m.far + m.edge;
+      L.push('Уровень ' + r.n + ' «' + r.id + '»' + (G.ALL[i].intro ? ' (вводный)' : '') + ': ' + head + ' · ходы ' + r.moves + ' (стоений ' + r.stands + ')' +
+        ' · отмены ' + r.undos + ' (после захвата ленточного ' + r.undoCatch + ', после победы ' + r.undoWin + ', обычных ' + r.undoPlain + ')' +
+        ' · рестарты ' + r.restarts + ' · провалы ' + r.fails + ' (проигрышных ходов в игре нет)' +
+        ' · неверные касания ' + miss + ' (камень ' + m.rock + ', мелководье ' + m.shallows + ', подарок ' + m.gift + ', зажатая линия ' + m.line + ', мимо ' + m.far + ', за краем ' + m.edge + ')' +
+        ' · подсказки ' + r.hints + ' (в прототипе подсказок нет)');
+      const c = r.catches, kept = c.filter(x => x.after == null && x.end === 'win').length, undone = c.filter(x => x.after != null), quick = undone.filter(x => x.after <= 2).length;
+      L.push('  захваты ленточных: ' + c.length + ' (сам бы шёл дальше в тот такт: ' + c.filter(x => x.wouldSelf).length + '; отмотаны: ' + undone.length + ', из них сразу или в пределах двух ходов: ' + quick + '; доведены до пирса: ' + kept + ')' +
+        (c.length ? ' — по ходам: ' + c.map(x => '№' + x.t + ' подарок ' + x.c.toLowerCase() + (x.wouldSelf ? ' (сам бы шёл)' : '') + (x.after != null ? ' — отмотан через ' + x.after + ' х.' : x.end === 'restart' ? ' — сброшен «заново»' : x.end === 'win' ? ' — доведён' : '')).join('; ') : '') +
+        ' · стоений после захвата: ' + r.standsAfterCatch + ' (ждать ли, что груз пойдёт сам)');
+      L.push('  повторные положения (кружение вместо отмены): ' + r.repeats + ' · принятия: ' + r.accepts.map(x => '№' + x.t + ' ' + x.c.toLowerCase()).join(', '));
+      if (r.undoList.length) L.push('  отмены по ходам: ' + r.undoList.map(u => '№' + u.k + ' (' + (ARROW[u.move] || u.move) + ') — ' + u.why).join('; '));
+      if (r.seq.length) L.push('  ' + (r.seq.length > 400 ? r.seq.slice(0, 200).join(' ') + ' … ' + r.seq.slice(-200).join(' ') : r.seq.join(' ')));
+    });
+    L.push('Пометки: → ↑ ↓ ← шаг буксира; · стоять; * лента снята тросом; + подарок принят; ✓ победа; ⟲ отмена (№ — какой ход отмотан); ⟳ заново');
+    return L.join('\n');
+  }
+
+  const H = {
+    load(n) {
+      n = Math.max(1, Math.min(ALL.length, Math.floor(Number(n)) || 1));
+      const old = G.log[G.level - 1]; if (old.loaded) pause(old);
+      G.level = n; G.cur = init(ALL[n - 1]); G.history = []; G.histMoves = []; G.focus = null; G.lastMove = null; G.lastKind = 'load';
+      const r = G.log[n - 1]; r.loaded = true; r.seen = new Set([key(G.cur)]);
+      resume(r);
+      emit(); return state();
+    },
+    state,
+    // допустимые ходы — как в скелете; в оконченном положении (все подарки приняты — по over скелета) ходов нет
+    legal: () => over(G.cur) ? [] : legal(G.cur),
+    step(move) {
+      const S = G.cur;
+      if (over(S) || !legal(S).includes(move)) return null;
+      const r = G.log[G.level - 1], ev = events(S, move);
+      G.history.push(S); G.histMoves.push(move); G.cur = apply(S, move); G.focus = null; G.lastMove = move; G.lastKind = 'step';
+      const N = G.cur, w = won(N), k = G.history.length; r.moves++; if (move === PASS) r.stands++;
+      let mark = '';
+      if (ev.caught.length) { mark += '*'; }
+      if (ev.accepted.length) { mark += '+'; ev.accepted.forEach(a => r.accepts.push({ t: k, c: a.c })); }
+      if (w) { mark += '✓'; if (!r.won) { r.won = true; r.winMs = elapsed(r); r.movesAtWin = r.moves; } r.catches.forEach(x => { if (x.after == null && x.end == null) x.end = 'win'; }); }
+      r.seq.push(ARROW[move] + (ev.caught.length ? '(' + ev.caught.map(x => x.c.toLowerCase()).join('') + ')' : '') + mark);
+      ev.caught.forEach(x => r.catches.push({ t: k, c: x.c, wouldSelf: events(S, PASS).self.some(s => s.c === x.c && s.from[0] === x.from[0] && s.from[1] === x.from[1]), after: null, end: null }));
+      if (move === PASS && r.catches.some(x => x.after == null)) r.standsAfterCatch++;
+      if (r.seen.has(key(N))) r.repeats++; else r.seen.add(key(N));
+      emit(); return state();
+    },
+    undo() {
+      if (!G.history.length) return state();
+      const r = G.log[G.level - 1], cur = G.cur, k = G.history.length;
+      let why;
+      if (won(cur)) { why = 'после победы'; r.undoWin++; }
+      else if (r.catches.some(x => x.t === k && x.after == null)) { why = 'после захвата ленточного'; r.undoCatch++; }
+      else if (r.accepts.some(x => x.t === k)) { why = 'после приёма подарка'; r.undoPlain++; }
+      else { why = 'обычная'; r.undoPlain++; }
+      r.catches.forEach(x => { if (x.after == null && x.end == null && x.t >= k) x.after = k - x.t; });
+      r.accepts = r.accepts.filter(x => x.t < k);
+      r.undos++; r.undoList.push({ k, move: G.histMoves[G.histMoves.length - 1], why }); r.seq.push('⟲' + k);
+      G.cur = G.history.pop(); G.histMoves.pop(); G.focus = null; G.lastMove = G.histMoves[G.histMoves.length - 1] || null; G.lastKind = 'undo';
+      emit(); return state();
+    },
+    restart() {
+      const r = G.log[G.level - 1];
+      if (G.history.length) { r.restarts++; r.seq.push('⟳'); }
+      r.catches.forEach(x => { if (x.after == null && x.end == null) x.end = 'restart'; });
+      r.accepts = []; r.seen = new Set();
+      G.cur = init(ALL[G.level - 1]); G.history = []; G.histMoves = []; G.focus = null; G.lastMove = null; G.lastKind = 'restart'; r.seen.add(key(G.cur));
+      emit(); return state();
+    },
+    // только для тестов, на игру не влияют
+    names: () => H.legal().map(m => ({ move: m, name: moveName(m) })),
+    cellXY(m) { return G.view ? G.view.cellXY(m) : null; },
+    btnXY(label) { return G.view ? G.view.btnXY(label) : null; },
+    plan: () => REPORT[G.level - 1].plan.slice(),
+    par: () => REPORT[G.level - 1].par,
+    journal: journalText,
+  };
+  window.GIFT_TUG = H;
+  // касание по каналу, не сделавшее хода: почему клетка рядом с буксиром недоступна (для журнала)
+  G.miss = p => {
+    const r = G.log[G.level - 1];
+    if (!p) { r.miss.edge++; return; }
+    const S = G.cur, [x, y] = p, ddx = Math.abs(x - S.tug[0]), ddy = Math.abs(y - S.tug[1]);
+    if (ddx + ddy !== 1) { r.miss.far++; return; }
+    const ch = cell(S.lv, x, y);
+    if (ch === '#') r.miss.rock++; else if (ch === '~') r.miss.shallows++; else if (giftAt(S, x, y)) r.miss.gift++; else r.miss.line++;
+  };
+  G.log[0].loaded = true; G.log[0].seen.add(key(G.cur)); resume(G.log[0]);
+  if (typeof document !== 'undefined') initUI(G, H);
+}
+
+// ===== Экран: canvas со спрайтами из assets.svg; до хода видно, кого накроет трос при каждом шаге и куда шагнёт буксир; касания, кнопки, журнал =====
+function initUI(G, H) {
+  const $ = s => document.getElementById(s);
+  const board = $('board'), canvas = $('c'), ctx = canvas.getContext('2d');
+  const el = { undo: $('undo'), restart: $('restart'), next: $('next'), copy: $('copy'), lv: $('lv'), lvname: $('lvname'), ov: $('ov'), jt: $('jt'), jn: $('jn'), close: $('close') };
+  const FONT = '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
+  const INK = '#29474e', MUTED = '#68807e', LINE = '#d6dfd7', AMBER = '#b97829', BG = '#fcfdf9', BOARD = '#bdd0c9', GRID = '#c8dbd5', STATUS = '#eef3ee';
+  // координаты спрайтов — из комментария в начале assets.svg (лист 768 × 512, клетка 128)
+  const SHEET = { water: [0, 0], shallows: [128, 0], rock: [256, 0], 'pier-a': [384, 0], 'pier-b': [512, 0], 'pier-a-duo-empty': [640, 0],
+    'pier-a-duo-waiting': [0, 128], 'pier-a-duo-ready': [128, 128], 'gift-a-ribbon': [256, 128], 'gift-a-cargo': [384, 128], 'gift-b-ribbon': [512, 128], 'gift-b-cargo': [640, 128],
+    'tug-up': [0, 256], 'tug-right': [128, 256], 'tug-down': [256, 256], 'tug-left': [384, 256], 'tow-cell': [512, 256], 'tow-link': [640, 256],
+    'step-arrow': [0, 384], 'self-arrow': [128, 384], 'step-blocked': [256, 384], idle: [384, 384], 'ribbon-loss': [512, 384], received: [640, 384] };
+  const SS = 2;                                   // лист растянут в 2×: чётче на плотных экранах; рисунок тот же
+  const img = new Image(); let ready = false;
+  img.onload = () => { ready = true; draw(); };
+  img.onerror = () => { ready = false; draw(); };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(ASSETS_SVG.replace('width="768" height="512"', 'width="1536" height="1024"'));
+  let geo = null, ptr = null, fx = [], anim = null, shakeAt = 0, raf = 0, dir = 'вверх', openedAt = 0;
+  const NOSE = { вверх: 'up', вниз: 'down', влево: 'left', вправо: 'right' };
+  const inMap = (x, y) => y >= 0 && y < G.cur.lv.map.length && x >= 0 && x < G.cur.lv.map[y].length;
+
+  G.on = () => { if (G.lastMove && G.lastMove !== PASS) dir = G.lastMove; layout(); syncButtons(); if (G.lastKind === 'step') startAnim(); else { anim = null; fx = []; } draw(); };
+  G.view = {
+    // центр клетки, куда шагнёт буксир ходом m (для «стоять» — центр самого буксира), в пикселях страницы
+    cellXY(m) {
+      if (!geo || !DIRS[m] && m !== PASS) return null;
+      const [x, y] = m === PASS ? G.cur.tug : [G.cur.tug[0] + DIRS[m][0], G.cur.tug[1] + DIRS[m][1]];
+      if (!inMap(x, y)) return null;
+      const r = canvas.getBoundingClientRect(), [X, Y] = cellRect(x, y);
+      return [Math.round(r.left + canvas.clientLeft + window.scrollX + X + geo.c / 2), Math.round(r.top + canvas.clientTop + window.scrollY + Y + geo.c / 2)];
+    },
+    btnXY(label) {
+      const b = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === label);
+      if (!b || b.disabled || !b.getClientRects().length) return null;
+      const r = b.getBoundingClientRect();
+      return [Math.round(r.left + window.scrollX + r.width / 2), Math.round(r.top + window.scrollY + r.height / 2)];
+    },
+  };
+
+  // ---- геометрия: канал = все клетки карты, клетка, рамка ----
+  function layout() {
+    const map = G.cur.lv.map, dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const h = map.length, w = Math.max(...map.map(r => r.length));
+    const CW = Math.max(280, board.clientWidth), hudH = 32, statusH = 40, pad = 6;
+    const maxBoardH = Math.max(240, Math.min(640, window.innerHeight - 290));
+    const c = Math.max(34, Math.floor(Math.min((CW - 2 * pad - 6) / w, (maxBoardH - 6) / h, 96)));
+    const k = c / 48, mg = Math.max(3, Math.round(2 * k));          // рамка на 2 px (в масштабе листа) выходит за клетки — как в референсе
+    const bw = w * c + 2 * mg, bh = h * c + 2 * mg, bx = Math.round((CW - bw) / 2), by = hudH + pad;
+    geo = { W: CW, H: by + bh + statusH, c, k, w, h, bx, by, bw, bh, mg, hudH, statusY: by + bh + 10 };
+    canvas.style.width = geo.W + 'px'; canvas.style.height = geo.H + 'px';
+    if (canvas.width !== Math.round(geo.W * dpr) || canvas.height !== Math.round(geo.H * dpr)) { canvas.width = Math.round(geo.W * dpr); canvas.height = Math.round(geo.H * dpr); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function cellRect(x, y) { return [geo.bx + geo.mg + x * geo.c, geo.by + geo.mg + y * geo.c]; }
+  function center(x, y) { const [X, Y] = cellRect(x, y); return [X + geo.c / 2, Y + geo.c / 2]; }
+
+  // ---- примитивы ----
+  function rr(x, y, w, h, r) { r = Math.max(0, Math.min(r, w / 2, h / 2)); ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r); ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath(); }
+  function text(s, x, y, o) { o = o || {}; ctx.font = (o.weight || 400) + ' ' + (o.size || 13) + 'px ' + FONT; ctx.textAlign = o.align || 'left'; ctx.textBaseline = o.baseline || 'alphabetic'; ctx.fillStyle = o.color || INK; ctx.fillText(s, x, y); }
+  function dashRect(cx, cy, size, r, color, w, dash) { const k = geo.k; ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = w; ctx.setLineDash(dash); rr(cx - size / 2, cy - size / 2, size, size, r); ctx.stroke(); ctx.restore(); }
+  // стрелка как в референсе: линия с наконечником (назад 5, полуширина 4 в масштабе 48-пиксельной клетки)
+  function arrow(x1, y1, x2, y2, color, w, dash) {
+    const k = geo.k, a = Math.atan2(y2 - y1, x2 - x1), hl = 5 * k, hw = 4 * k;
+    ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; if (dash) ctx.setLineDash(dash);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(x2 - Math.cos(a) * hl - Math.sin(a) * hw, y2 - Math.sin(a) * hl + Math.cos(a) * hw); ctx.lineTo(x2, y2); ctx.lineTo(x2 - Math.cos(a) * hl + Math.sin(a) * hw, y2 - Math.sin(a) * hl - Math.cos(a) * hw); ctx.stroke(); ctx.restore();
+  }
+  function dashLine(x1, y1, x2, y2, color, w, dash) { ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.setLineDash(dash); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.restore(); }
+  function spr(name, x, y, s) {
+    const p = SHEET[name]; if (!p) return;
+    if (ready) { ctx.drawImage(img, p[0] * SS, p[1] * SS, 128 * SS, 128 * SS, x, y, s, s); return; }
+    // пока лист не загрузился — пятна того же смысла
+    const col = { water: '#dfece9', shallows: '#d4e1d7', rock: '#929e9b', tow: '#faebd5' }[name.split('-')[0]] || '#e4ebe6';
+    rr(x + 2, y + 2, s - 4, s - 4, s * .15); ctx.fillStyle = col; ctx.fill();
+    if (/gift|tug|pier/.test(name)) { rr(x + s * .2, y + s * .25, s * .6, s * .5, s * .1); ctx.fillStyle = /b/.test(name) ? '#7e7399' : '#497d75'; ctx.fill(); }
+  }
+
+  // ---- пирс: обычный или на двоих (ждёт обоих / один рядом / оба приняты); после приёма — отметка ----
+  function pierName(S, ch, x, y) {
+    if (!(S.lv.duo || []).includes(ch)) return 'pier-' + ch.toLowerCase();
+    if (won(S)) return 'pier-' + ch.toLowerCase() + '-duo-ready';
+    const n = S.gifts.filter(g => g.c === ch && Math.abs(g.x - x) + Math.abs(g.y - y) === 1).length;
+    return 'pier-' + ch.toLowerCase() + (n ? '-duo-waiting' : '-duo-empty');
+  }
+  function pierHasGifts(lv, ch) { return new RegExp('[' + ch.toLowerCase() + (COLORS.indexOf(ch) + 1) + ']').test(lv.map.join('')); }
+
+  // ---- что движется в такте: pulled — кого поволочёт трос, self — кто пойдёт сам, accepted — кого снимут ----
+  function startAnim() {
+    const S = G.history[G.history.length - 1], m = G.lastMove, N = G.cur, ev = G.events(S, m), now = Date.now();
+    const mv = ev.pulled.filter(p => p.to).map(p => ({ from: p.from, to: p.to })).concat(ev.self.map(s => ({ from: s.from, to: s.to })));
+    if (m !== PASS) mv.push({ from: S.tug, to: N.tug });
+    anim = { mv, start: now, dur: 170 };
+    ev.caught.forEach(c => { const pl = ev.pulled.find(p => p.c === c.c && p.from[0] === c.from[0] && p.from[1] === c.from[1]); if (pl && pl.to) fx.push({ kind: 'catch', at: pl.to, start: now + 120, dur: 1000 }); });
+    ev.accepted.forEach(a => fx.push({ kind: 'got', at: a.from, start: now, dur: 900 }));
+  }
+  function posOf(x, y, p) {
+    if (!anim) return [x, y];
+    const m = anim.mv.find(m => m.to[0] === x && m.to[1] === y);
+    return m ? [m.from[0] + (x - m.from[0]) * p, m.from[1] + (y - m.from[1]) * p] : [x, y];
+  }
+
+  function drawHud(S) {
+    const g = geo, y = 21, sc = score(S), tt = total(S.lv);
+    text('Принято ', 10, y, { size: 15, color: MUTED });
+    ctx.font = '400 15px ' + FONT; const w1 = ctx.measureText('Принято ').width;
+    text(sc + ' из ' + tt, 10 + w1, y, { size: 15, weight: 600 });
+    text('R = ' + S.lv.R, g.W - 10, y, { size: 13, color: MUTED, align: 'right' });
+    lineH(10, y + 9, g.W - 10, LINE);
+  }
+  function lineH(x1, y, x2, color) { ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x1, y + .5); ctx.lineTo(x2, y + .5); ctx.stroke(); ctx.restore(); }
+
+  function drawBoard(S, p, now) {
+    const g = geo, c = g.c, k = g.k, map = S.lv.map, ended = over(S);
+    rr(g.bx, g.by, g.bw, g.bh, 13 * k); ctx.fillStyle = BOARD; ctx.fill();
+    // вода и мелководье с тонкой сеткой
+    for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
+      const ch = cell(S.lv, x, y), [X, Y] = cellRect(x, y);
+      spr(ch === '~' ? 'shallows' : 'water', X, Y, c);
+      ctx.save(); ctx.strokeStyle = GRID; ctx.lineWidth = .7 * k; ctx.strokeRect(X + .5 * k, Y + .5 * k, c - k, c - k); ctx.restore();
+    }
+    for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
+      const ch = cell(S.lv, x, y), [X, Y] = cellRect(x, y);
+      if (ch === '#') spr('rock', X, Y, c);
+      else if (COLORS.includes(ch)) {
+        spr(pierName(S, ch, x, y), X, Y, c);
+        text(ch, X + c / 2, Y + 10 * k, { size: 8 * k, weight: 650, align: 'center' });
+        if ((S.lv.duo || []).includes(ch)) { const n = won(S) ? 2 : S.gifts.filter(gf => gf.c === ch && Math.abs(gf.x - x) + Math.abs(gf.y - y) === 1).length; text(n + ' / 2', X + c / 2, Y + 46 * k, { size: 8 * k, weight: 650, align: 'center' }); }
+        else if (pierHasGifts(S.lv, ch) && !S.gifts.some(gf => gf.c === ch)) spr('received', X + 29 * k, Y + 27 * k, 18 * k);
+      }
+    }
+    if (!ended) drawOverlays(S, now, p < 1 ? p : 1);
+    // подарки (с лентой / груз) и буксир; при анимации — скользят из прежней клетки
+    S.gifts.forEach(gf => {
+      const [fx_, fy_] = posOf(gf.x, gf.y, p), [X, Y] = cellRect(fx_, fy_);
+      spr('gift-' + gf.c.toLowerCase() + (gf.r ? '-ribbon' : '-cargo'), X, Y, c);
+    });
+    { const [tx, ty] = posOf(S.tug[0], S.tug[1], p); let [X, Y] = cellRect(tx, ty);
+      if (now - shakeAt < 320) { const q = (now - shakeAt) / 320; X += Math.sin(q * Math.PI * 6) * 3 * k * (1 - q); }
+      spr('tug-' + (NOSE[G.focus && G.focus !== PASS ? G.focus : dir] || 'up'), X, Y, c); }
+    drawFx(now);
+  }
+
+  // до хода: для каждого допустимого шага — линия троса за кормой (клетки, трос, кого поволочёт, кто потеряет ленту) и куда шагнёт буксир;
+  // для ленточных — их собственный шаг; недопустимые соседи — перечёркнуты; у буксира — «стоять».
+  // Пока шаг выбран (палец держат или мышь наведена) — он показан целиком, как в референсе (стрелка шага, стрелка тяги, буксир развернулся), прочие бледнеют.
+  function drawOverlays(S, now, alpha) {
+    const g = geo, c = g.c, k = g.k, A = S.tug, ls = H.legal(), foc = G.focus, [ax, ay] = center(A[0], A[1]);
+    const steps = ls.filter(m => m !== PASS), info = {};
+    steps.forEach(m => { const d = DIRS[m]; info[m] = Object.assign(G.events(S, m), { d, B: [A[0] + d[0], A[1] + d[1]], line: astern(A, d, S.lv.R).filter(L => inMap(L[0], L[1])) }); });
+    const al = m => (foc == null || foc === m ? 1 : 0.3) * (foc === PASS ? 0.3 : 1);
+    ctx.save(); ctx.globalAlpha = alpha;
+    // 1. линии троса за кормой — клетки и сам трос от центра буксира до дальней клетки
+    steps.forEach(m => { const I = info[m]; ctx.save(); ctx.globalAlpha = alpha * al(m);
+      I.line.forEach(L => { const [X, Y] = cellRect(L[0], L[1]); spr('tow-cell', X, Y, c); });
+      if (I.line.length) { const far = center(I.line[I.line.length - 1][0], I.line[I.line.length - 1][1]); dashLine(ax, ay, far[0], far[1], AMBER, 2.2 * k, [3 * k, 3 * k]); }
+      ctx.restore(); });
+    // 2. самостоятельный шаг ленточных (для выбранного шага — в его мире, иначе — как будто буксир стоит): пунктир и будущее место
+    G.events(S, foc && foc !== PASS ? foc : PASS).self.forEach(s => {
+      const [x1, y1] = center(s.from[0], s.from[1]), [x2, y2] = center(s.to[0], s.to[1]), dx = Math.sign(x2 - x1), dy = Math.sign(y2 - y1);
+      dashRect(x2, y2, 28 * k, 6 * k, MUTED, 1.5 * k, [3 * k, 3 * k]);
+      arrow(x1 + 17 * k * dx, y1 + 17 * k * dy, x2 - 13 * k * dx, y2 - 13 * k * dy, MUTED, 2.2 * k, [3 * k, 4 * k]);
+    });
+    // 3. кого поволочёт трос (будущее место) и кто потеряет ленту (значок); для выбранного шага — стрелка тяги к буксиру
+    steps.forEach(m => { const I = info[m]; ctx.save(); ctx.globalAlpha = alpha * al(m);
+      I.pulled.forEach(pl => { if (!pl.to) return; const [tx, ty] = center(pl.to[0], pl.to[1]); dashRect(tx, ty, 28 * k, 6 * k, AMBER, 1.5 * k, [3 * k, 3 * k]);
+        if (foc === m) { const [fx_, fy_] = center(pl.from[0], pl.from[1]); arrow(fx_ + 17 * k * I.d[0], fy_ + 17 * k * I.d[1], tx - 13 * k * I.d[0], ty - 13 * k * I.d[1], AMBER, 2.2 * k); } });
+      I.caught.forEach(ct => { const [X, Y] = cellRect(ct.from[0], ct.from[1]); spr('ribbon-loss', X + 33 * k, Y - 1 * k, 22 * k); });
+      ctx.restore(); });
+    // 4. куда шагнёт буксир; для выбранного шага — стрелка шага
+    steps.forEach(m => { const I = info[m], [bx, by] = center(I.B[0], I.B[1]); ctx.save();
+      ctx.globalAlpha = alpha * al(m) * .8; dashRect(bx, by, 36 * k, 8 * k, INK, 2 * k, [5 * k, 3 * k]);
+      if (foc === m) { ctx.globalAlpha = alpha; arrow(ax + 17 * k * I.d[0], ay + 17 * k * I.d[1], bx - 13 * k * I.d[0], by - 13 * k * I.d[1], INK, 2.4 * k); }
+      ctx.restore(); });
+    // 5. недопустимые соседи: перечёркивание на общей грани; «стоять» всегда допустимо — значок паузы у борта буксира
+    Object.entries(DIRS).forEach(([m, d]) => { if (ls.includes(m) || !inMap(A[0] + d[0], A[1] + d[1])) return; spr('step-blocked', ax + d[0] * c / 2 - 7 * k, ay + d[1] * c / 2 - 7 * k, 14 * k); });
+    { const [X, Y] = cellRect(A[0], A[1]); spr('idle', X + 27 * k, Y + 1 * k, 20 * k); }
+    ctx.restore();
+  }
+
+  // краткие отметки после хода: снятая лента, принятый подарок, неверное касание
+  function drawFx(now) {
+    const k = geo.k;
+    fx = fx.filter(f => now < f.start + f.dur);
+    fx.forEach(f => {
+      const q = (now - f.start) / f.dur; if (q < 0) return;
+      const [cx, cy] = center(f.at[0], f.at[1]);
+      ctx.save(); ctx.globalAlpha = 1 - q;
+      if (f.kind === 'catch') spr('ribbon-loss', cx - 21 * k, cy - 21 * k, 42 * k);
+      else if (f.kind === 'got') spr('received', cx - 17 * k, cy - 17 * k, 34 * k);
+      else if (f.kind === 'blocked') { const s = 14 * k * (1 + .6 * (1 - q)); spr('step-blocked', cx - s / 2, cy - s / 2, s); }
+      ctx.restore();
+    });
+  }
+
+  function drawStatus(S) {
+    const g = geo; let s = '';
+    if (won(S)) s = G.level === G.ALL.length ? 'Все подарки приняты · это последний уровень' : 'Все подарки приняты';
+    if (!s) { canvas.setAttribute('aria-label', 'Канал: принято ' + score(S) + ' из ' + total(S.lv)); return; }
+    ctx.font = '500 13px ' + FONT; let tw = ctx.measureText(s).width; const maxW = g.W - 16 - 22 - 12 - 10;
+    while (tw > maxW && s.length > 4) { s = s.slice(0, -2) + '…'; tw = ctx.measureText(s).width; }
+    const w = Math.min(g.W - 16, tw + 22 + 12), h = 28, x = Math.round((g.W - w) / 2), y = g.statusY;
+    rr(x, y, w, h, 8); ctx.fillStyle = STATUS; ctx.fill();
+    spr('received', x + 7, y + 5, 18); text(s, x + 32, y + 19, { size: 13, weight: 500 });
+    canvas.setAttribute('aria-label', s);
+  }
+
+  function draw() {
+    if (!geo) return;
+    cancelAnimationFrame(raf); raf = 0;
+    const S = G.cur, g = geo, now = Date.now();
+    ctx.clearRect(0, 0, g.W, g.H); ctx.fillStyle = BG; ctx.fillRect(0, 0, g.W, g.H);
+    let p = 1;
+    if (anim) { const q = Math.min(1, (now - anim.start) / anim.dur); p = 1 - Math.pow(1 - q, 3); if (q >= 1) anim = null; }
+    drawHud(S); drawBoard(S, p, now); drawStatus(S);
+    if (anim || fx.length || now - shakeAt < 320) raf = requestAnimationFrame(draw);
+  }
+
+  function syncButtons() {
+    const h = G.history.length > 0, w = won(G.cur);
+    el.undo.disabled = !h; el.restart.disabled = !h;
+    el.next.classList.toggle('hidden', !(w && G.level < G.ALL.length));
+    el.lv.textContent = 'Уровень ' + G.level + ' из ' + G.ALL.length; el.lvname.textContent = G.cur.lv.id;
+  }
+
+  // ---- управление: касание или клик по клетке канала; пока палец держат (или мышь наведена) — этот шаг показан целиком, прочие бледнеют ----
+  function cellAt(e) {
+    if (!geo) return null;
+    const r = canvas.getBoundingClientRect(), x = e.clientX - r.left - canvas.clientLeft - geo.bx - geo.mg, y = e.clientY - r.top - canvas.clientTop - geo.by - geo.mg;
+    const ix = Math.floor(x / geo.c), iy = Math.floor(y / geo.c);
+    if (x < 0 || y < 0 || ix >= geo.w || iy >= geo.h) return null;
+    return [ix, iy];
+  }
+  function moveAt(p) {
+    if (!p || over(G.cur)) return null;
+    const T = G.cur.tug;
+    if (p[0] === T[0] && p[1] === T[1]) return PASS;
+    return Object.keys(DIRS).find(m => T[0] + DIRS[m][0] === p[0] && T[1] + DIRS[m][1] === p[1] && H.legal().includes(m)) || null;
+  }
+  function setFocus(m) { if (G.focus === m) return; G.focus = m; draw(); }
+  function tryStep(m, p) {
+    if (m) { H.step(m); return; }
+    G.miss(p || null);
+    if (p && Math.abs(p[0] - G.cur.tug[0]) + Math.abs(p[1] - G.cur.tug[1]) === 1) { const T = G.cur.tug; fx.push({ kind: 'blocked', at: [(T[0] + p[0]) / 2, (T[1] + p[1]) / 2], start: Date.now(), dur: 450 }); }
+    else shakeAt = Date.now();
+    draw();
+  }
+  canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button !== 0) return; ptr = e.pointerId; try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* без захвата */ } setFocus(moveAt(cellAt(e))); e.preventDefault(); });
+  canvas.addEventListener('pointermove', e => { if (ptr !== null) { if (e.pointerId !== ptr) return; } else if (e.pointerType !== 'mouse' || e.buttons) return; setFocus(moveAt(cellAt(e))); });
+  canvas.addEventListener('pointerup', e => {
+    if (ptr !== e.pointerId) return; ptr = null;
+    const p = cellAt(e), m = moveAt(p);
+    G.focus = null;
+    tryStep(m, p);
+    if (e.pointerType === 'mouse') setFocus(moveAt(cellAt(e)));
+    e.preventDefault();
+  });
+  canvas.addEventListener('pointercancel', e => { if (ptr === e.pointerId) ptr = null; setFocus(null); });
+  canvas.addEventListener('pointerleave', () => { if (ptr === null) setFocus(null); });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  window.addEventListener('keydown', e => {
+    if (G.modal || e.target === el.jt) return;
+    const K = { ArrowUp: 'вверх', ArrowDown: 'вниз', ArrowLeft: 'влево', ArrowRight: 'вправо', ' ': PASS };
+    if (K[e.key]) { e.preventDefault(); const m = K[e.key], T = G.cur.tug, p = m === PASS ? T : [T[0] + DIRS[m][0], T[1] + DIRS[m][1]]; tryStep(H.legal().includes(m) ? m : null, inMap(p[0], p[1]) ? p : null); }
+    else if (e.key === 'z' || e.key === 'Z' || e.key === 'Backspace') { e.preventDefault(); H.undo(); }
+    else if (e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К') H.restart();
+  });
+
+  el.undo.onclick = () => H.undo();
+  el.restart.onclick = () => H.restart();
+  el.next.onclick = () => H.load(G.level + 1);
+  el.close.onclick = closeJournal;
+  el.copy.onclick = openJournal;
+  function openJournal() {
+    const t = H.journal(), r = G.log[G.level - 1];
+    el.jt.value = t; G.modal = true; G.pause(r); el.ov.classList.remove('hidden'); openedAt = Date.now();
+    let note;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        el.jn.textContent = '';
+        navigator.clipboard.writeText(t).then(() => { el.jn.textContent = 'Журнал скопирован в буфер обмена.'; }, () => { el.jn.textContent = 'Не удалось скопировать автоматически — выделите текст и скопируйте вручную.'; });
+        return;
+      }
+      el.jt.focus(); el.jt.select(); el.jt.setSelectionRange(0, t.length);
+      note = document.execCommand('copy') ? 'Журнал скопирован в буфер обмена.' : 'Выделите текст и скопируйте вручную.';
+    } catch (e) { note = 'Выделите текст и скопируйте вручную.'; }
+    el.jn.textContent = note;
+  }
+  function closeJournal() { G.modal = false; el.ov.classList.add('hidden'); G.resume(G.log[G.level - 1]); draw(); }
+  el.ov.addEventListener('pointerdown', e => { if (Date.now() - openedAt < 350) return; if (e.target === el.ov) closeJournal(); });
+  document.addEventListener('visibilitychange', () => { const r = G.log[G.level - 1]; if (document.hidden) G.pause(r); else G.resume(r); });
+  window.addEventListener('resize', () => { layout(); draw(); });
+
+  layout(); syncButtons(); draw();
+}
+})();
+</script>
+
+<!-- Как играть / How to play: добавлено при выкладке на сайт игр -->
+<style>
+#htp-ov{position:fixed;inset:0;z-index:2147483000;background:rgba(40,50,55,.45);display:none;align-items:center;justify-content:center;padding:16px}
+#htp-ov.on{display:flex}
+#htp-card{background:#fffdf7;color:#2c3236;max-width:460px;width:100%;max-height:86vh;overflow:auto;border-radius:16px;padding:16px 18px 14px;box-shadow:0 10px 40px rgba(0,0,0,.25);font:16px/1.45 -apple-system,"Segoe UI",Roboto,sans-serif}
+#htp-card .htp-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px}
+#htp-card h2{margin:0;font-size:20px}
+#htp-card ul{margin:0;padding-left:20px}#htp-card li{margin:0 0 8px}
+#htp-card .htp-lang{flex:none;display:flex;border:1px solid #c9d3d6;border-radius:9px;overflow:hidden}
+#htp-card .htp-lang button{border:0;background:none;padding:3px 8px;font-family:inherit;font-size:13px;line-height:1.2;color:#5b6468;cursor:pointer}
+#htp-card .htp-lang button.cur{background:#3f6b57;color:#fff}
+#htp-card .htp-note{color:#6b7478;font-size:14px;margin:4px 0 0}
+#htp-card .htp-go{display:block;width:100%;margin-top:10px;padding:11px;border:0;border-radius:10px;background:#3f6b57;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+#htp-fixed{position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:2147482999;border:1px solid #c9d3d6;background:#fffdf7;color:#2c3236;border-radius:14px;padding:4px 12px;font:14px/1.2 -apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer}
+</style>
+<div id="htp-ov" role="dialog" aria-modal="true" aria-labelledby="htp-h"><div id="htp-card">
+<div class="htp-top"><h2 id="htp-h"></h2><div class="htp-lang"><button type="button" data-l="ru">RU</button><button type="button" data-l="en">EN</button></div></div>
+<ul id="htp-list"></ul><p class="htp-note" id="htp-note"></p><button class="htp-go" type="button" id="htp-go"></button></div></div>
+<script>
+(function(){
+  var T={"ru": {"title": "Как играть: Буксир подарков", "items": ["<b>Цель:</b> довести каждый подарок до пирса его цвета.", "Подарки с лентами сами плывут по прямой к своим пирсам — по клетке за ход; всё, что впереди, их останавливает.", "<b>Ваш ход</b> — коснуться клетки рядом с буксиром: он шагнёт туда и подтянет на клетку за собой всё, что стоит позади него на линии троса. Коснитесь самого буксира — он постоит, а мир сделает ход.", "Подарок, которого коснулся трос, теряет ленту и дальше движется <b>только за буксиром</b>.", "Проигрыша нет: если всё застряло, отмените ход (сколько угодно раз) или начните заново."], "note": "Сама игра пока только на русском.", "go": "Понятно, играть", "btn": "Как играть"}, "en": {"title": "How to play: Gift Tug", "items": ["<b>Goal:</b> bring every gift to the pier of its colour.", "Gifts with ribbons float straight to their piers by themselves — one cell per move; anything ahead stops them.", "<b>Your move:</b> tap a cell next to the tug — it steps there and pulls everything standing behind it on the tow line one cell along. Tap the tug itself to stay put while the world moves.", "A gift touched by the tow line loses its ribbon and from then on moves <b>only behind the tug</b>.", "There is no losing: if things get stuck, undo moves (as many as you like) or restart."], "note": "The game itself is in Russian for now; this card explains the rules.", "go": "Got it, play", "btn": "How to play"}}, SLUG='gift-tug', FIXED=false, KEY='htp-seen:'+SLUG, ov=document.getElementById('htp-ov');
+  function get(k){try{return localStorage.getItem(k);}catch(e){return null;}} function set(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+  var q=(location.search.match(/[?&]lang=(ru|en)/)||[])[1];
+  var lang=q||get('games-lang')||((navigator.language||'').toLowerCase().indexOf('ru')===0?'ru':'en');
+  var b=document.createElement('button'); b.type='button';
+  function paint(){var t=T[lang];document.getElementById('htp-h').textContent=t.title;document.getElementById('htp-list').innerHTML=t.items.map(function(i){return '<li>'+i+'</li>';}).join('');
+    document.getElementById('htp-note').textContent=t.note;document.getElementById('htp-go').textContent=t.go;b.textContent=t.btn;
+    [].forEach.call(ov.querySelectorAll('.htp-lang button'),function(x){x.classList.toggle('cur',x.getAttribute('data-l')===lang);});}
+  function open(){paint();ov.classList.add('on');} function close(){ov.classList.remove('on');set(KEY,'1');}
+  [].forEach.call(ov.querySelectorAll('.htp-lang button'),function(x){x.addEventListener('click',function(){lang=x.getAttribute('data-l');set('games-lang',lang);paint();});});
+  document.getElementById('htp-go').addEventListener('click',close);
+  ov.addEventListener('click',function(e){if(e.target===ov)close();});
+  var copy=document.getElementById('copy');
+  if(copy&&copy.parentNode&&!FIXED){copy.insertAdjacentElement('beforebegin',b);} else {b.id='htp-fixed';document.body.appendChild(b);}
+  b.addEventListener('click',open); paint();
+  if(get(KEY)!=='1'&&!/[?&](selftest|level|test)=/.test(location.search))open();
+})();
+</script>
+</body>
+</html>

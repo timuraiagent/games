@@ -1,0 +1,636 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#f5f7f3">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='6' y='6' width='52' height='52' rx='12' fill='%23c4d0c6'/%3E%3Ccircle cx='32' cy='32' r='18' fill='none' stroke='%23344540' stroke-width='4'/%3E%3C/svg%3E">
+<title>Дорожка для утят: видите ли вы с одного взгляда, кто на дорожке за кем и чья миска уже потеряна, — и остаётся ли планирование круга с первой клетки отдыхом, когда любой ход можно отмотать?</title>
+<style>
+:root{--ink:#304540;--muted:#6b7c74;--line:#d6ded7;--paper:#f5f7f3;--white:#ffffff;--amber:#b47a31}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none;-webkit-text-size-adjust:100%}
+.app{max-width:560px;margin:0 auto;padding:12px 10px calc(12px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
+@media(min-width:700px) and (min-height:640px){body{display:flex;flex-direction:column}.app{margin:auto;padding-top:20px;padding-bottom:20px}}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:6px 14px;flex-wrap:wrap;padding:0 4px;min-height:28px}
+header h1{margin:0;font:400 22px/1.2 Georgia,"Times New Roman",serif;letter-spacing:-.5px}
+header .lv{display:flex;flex-direction:column;align-items:flex-end;gap:1px;color:var(--muted);font-size:14px;line-height:1.25;text-align:right}
+.board{width:100%;line-height:0}
+canvas{box-sizing:content-box;display:block;touch-action:none;outline:none;border:1px solid var(--line);border-radius:14px;background:#fafbf9;box-shadow:0 5px 18px #3045400a}
+.buttons{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:14px;color:var(--ink);background:var(--white);border:1px solid #b8c4c8;border-radius:10px;padding:10px 12px;min-height:44px;cursor:pointer;-webkit-tap-highlight-color:transparent;flex:1 1 auto;white-space:nowrap}
+button:active{background:#e6ebe6}
+button:disabled{opacity:.4;cursor:default}
+button.primary{background:#e4ebe4;border-color:#6b7c74}
+button.hidden{display:none}
+.overlay{position:fixed;inset:0;background:#30454066;display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.overlay.hidden{display:none}
+.sheet{background:var(--white);border-radius:14px;padding:14px;width:100%;max-width:560px;display:flex;flex-direction:column;gap:10px;max-height:92vh}
+.sheet h2{margin:0;font-size:17px;font-weight:600;line-height:1.3}
+.sheet textarea{font:13px/1.45 ui-monospace,Menlo,monospace;color:var(--ink);width:100%;flex:1;min-height:40vh;border:1px solid var(--line);border-radius:8px;padding:8px;background:#f7f8f6;resize:none;-webkit-user-select:text;user-select:text}
+.sheet .note{color:var(--muted);font-size:14px;margin:0}
+</style>
+</head>
+<body>
+<div class="app">
+  <header><h1>Дорожка для утят</h1><div class="lv"><span id="lv"></span><span id="lvname"></span></div></header>
+  <div class="board" id="board"><canvas id="c"></canvas></div>
+  <div class="buttons">
+    <button id="undo" type="button">Отменить ход</button>
+    <button id="restart" type="button">Заново</button>
+    <button id="next" type="button" class="primary hidden">Дальше</button>
+    <button id="copy" type="button">Скопировать журнал</button>
+  </div>
+</div>
+<div class="overlay hidden" id="ov"><div class="sheet"><h2>Журнал плейтеста</h2><textarea id="jt" readonly></textarea><p class="note" id="jn"></p><button id="close" type="button">Закрыть</button></div></div>
+<script>
+(function () {
+'use strict';
+// ===== mechanics/duckling-path/skeleton.js — дословно =====
+const module = { exports: {} };
+// Скелет «Дорожка для утят» (проложить × позволение): правила карточки без экрана — модуль Node, без зависимостей и случайности.
+// Карта: # край двора, . трава, Я калитка (первая клетка дорожки), а б в г утята, А Б В Г их миски (у утёнка может быть
+// несколько мисок). pre — заранее лежащие клетки дорожки от калитки по порядку (элемент «утёнок на дорожке с начала»: утёнок
+// на такой клетке идёт с первого хода). extra — запасные пары «утёнок × миска» для PARAM (N+1). Ход обязателен — PASS нет.
+const DIRS = { вверх: [0, -1], вниз: [0, 1], влево: [-1, 0], вправо: [1, 0] }, ABC = 'абвг';
+const id = (x, y) => x + ',' + y, at = (lv, x, y) => (lv.map[y] && lv.map[y][x]) || '#';
+const same = (p, q) => p[0] === q[0] && p[1] === q[1];
+
+// Уровни — данными, ровно три: по одному на ситуацию карточки. Первый — вводный.
+const levels = [
+  { id: 'накрест', intro: true, extra: [[1, 5, 2, 3]],                 // 1. Накрест: А и Б внизу, миска А наверху справа, миска Б наверху слева
+    map: ['#####', '#Б.А#', '#...#', '#...#', '#...#', '#...#', '#Яаб#', '#####'] },
+  // 2. Миска В вплотную к калитке (другого подхода к ней нет — она всегда последняя), В на другом краю, Б посреди двора
+  { id: 'миска-у-калитки', extra: [[3, 2, 2, 3]],
+    map: ['######', '#...в#', '#.б..#', '#..Б.#', '#ЯВ###', '######'] },
+  // 3. Три клетки от калитки (= в карте — только для глаз, порядок в pre), на первой — утёнок а; его миска у калитки,
+  //    миска б — рядом: круг замыкается к калитке, но миска а — предпоследняя (по правилу она обязана идти перед миской б)
+  { id: 'утёнок-на-дорожке', pre: [[2, 4], [3, 4], [4, 4]], extra: [[3, 2, 3, 3]],
+    map: ['######', '#...#', '#...б#', '#АБ..#', '#Яа==#', '######'] },
+];
+
+// Разбор уровня: калитка, утята (клетка, миски).
+function parse(lv) {
+  const R = { gate: null, ducks: [] };
+  lv.map.forEach((row, y) => [...row].forEach((ch, x) => {
+    if (ch === 'Я') R.gate = [x, y];
+    const i = ABC.indexOf(ch.toLowerCase()); if (i < 0) return;
+    R.ducks[i] = R.ducks[i] || { name: ABC[i], at: null, bowls: [] };
+    if (ch === ABC[i]) R.ducks[i].at = [x, y]; else R.ducks[i].bowls.push([x, y]);
+  }));
+  return { gate: R.gate, ducks: R.ducks.filter(Boolean) };
+}
+
+// Начальное состояние. Дорожка = калитка + заранее лежащие клетки; утёнок на дорожке уже идёт (w), на траве ждёт (g).
+function init(lv) {
+  const L = parse(lv), path = [L.gate, ...(lv.pre || [])];
+  const ducks = L.ducks.map(d => { const i = path.findIndex(p => same(p, d.at)); return { ...d, st: i < 0 ? 'g' : 'w', i }; });
+  return { lv, path, ducks };
+}
+
+// Допустимые ходы: свободные клетки двора рядом с концом дорожки — трава, утёнок, миска (рука свободна, последствия — в over).
+function legal(S) {
+  const [x, y] = S.path[S.path.length - 1], on = new Set(S.path.map(p => id(...p))), out = [];
+  for (const [m, [dx, dy]] of Object.entries(DIRS)) { const a = x + dx, b = y + dy; if (at(S.lv, a, b) !== '#' && !on.has(id(a, b))) out.push(m); }
+  return out;
+}
+
+// Такт: утята на дорожке — от головы к хвосту — шагают к концу, если клетка впереди свободна; своя миска — садится навсегда (s).
+function tick(ducks, path) {
+  const busy = new Set(ducks.map(d => d.i));
+  for (const k of ducks.map((d, k) => k).filter(k => ducks[k].st === 'w').sort((a, b) => ducks[b].i - ducks[a].i)) {
+    const d = ducks[k], j = d.i + 1; if (j >= path.length || busy.has(j)) continue;
+    busy.delete(d.i); busy.add(j);
+    ducks[k] = { ...d, i: j, at: path[j], st: d.bowls.some(b => same(b, path[j])) ? 's' : 'w' };
+  }
+}
+
+// Ход игрока и такт мира: клетка ложится рядом с концом (утёнок на ней встаёт на конец дорожки), затем шаги утят.
+function apply(S, m) {
+  const [dx, dy] = DIRS[m], [x, y] = S.path[S.path.length - 1], to = [x + dx, y + dy];
+  const path = [...S.path, to], ducks = S.ducks.map(d => ({ ...d }));
+  const k = ducks.findIndex(d => d.st === 'g' && same(d.at, to));
+  if (k >= 0) { ducks[k].st = 'w'; ducks[k].i = path.length - 1; }
+  tick(ducks, path); return { ...S, path, ducks };
+}
+
+const won = S => S.ducks.every(d => d.st === 's');
+// Проигрыш: миска легла на дорожку раньше хозяина (он на траве — домой не попадёт) или концу дорожки некуда лечь.
+const lost = S => S.ducks.some(d => d.st === 'g' && d.bowls.some(b => S.path.some(p => same(p, b))));
+const over = S => won(S) || lost(S) || legal(S).length === 0;
+// Ключ: дорожка по порядку и место каждого утёнка (g — на траве, w<i> — номер клетки на дорожке, s — в миске). Таймера нет.
+const key = S => S.path.map(p => p.join('')).join(';') + '|' + S.ducks.map(d => (d.st === 'w' ? 'w' + d.i : d.st)).join(',');
+
+// Картинка: два знака на клетку — земля (трава / дорожка / конец / край) и кто на ней (утёнок, миска, калитка). Легенда — отдельной строкой.
+const LEGEND = 'а б в утята (на дорожке идут к её концу, на траве ждут)  А Б В их миски  @ утёнок дома (в своей миске, не двигается и загораживает путь)  Я калитка, первая клетка дорожки  . трава  = дорожка  > конец дорожки (следующая клетка ложится рядом)  # край двора';
+function render(S) {
+  const last = S.path.length - 1, on = new Map(S.path.map((p, i) => [id(...p), i])), who = new Map(S.ducks.map(d => [id(...d.at), d.st === 's' ? '@' : d.name]));
+  return S.lv.map.map((row, y) => [...row].map((ch, x) => {
+    const i = on.get(id(x, y)), g = ch === '#' ? '#' : i === undefined ? '.' : i === last ? '>' : '=';
+    return g + (ch === 'Я' ? 'Я' : who.get(id(x, y)) || (ABC.toUpperCase().includes(ch) ? ch : ' '));
+  }).join(' ')).join('\n') + '\n' + LEGEND;
+}
+
+// Мера из карточки «Ближе к цели»: «дома X из N» растёт с каждой миской, «на дорожке Y» — уже везёшь; X старше Y → X·(N+1)+Y.
+function score(S) { const X = S.ducks.filter(d => d.st === 's').length, Y = S.ducks.filter(d => d.st === 'w').length; return X * (S.ducks.length + 1) + Y; }
+
+const present = lv => ABC.split('').map((c, i) => i).filter(i => lv.map.some(r => r.includes(ABC[i])));   // номера утят на дворе
+const put = (map, x, y, ch) => map.map((r, j) => (j === y ? r.slice(0, x) + ch + r.slice(x + 1) : r));
+
+module.exports = {
+  levels, init, legal, apply, won, over, key, render, score,
+  moveName: m => m,                                                  // имя хода для человека
+  // Главный параметр: N — сколько утят на дворе. Убираем последних по алфавиту (с мисками) или добавляем из extra первой свободной буквой.
+  PARAM: { name: 'N — сколько утят на дворе', get: lv => present(lv).length,
+    set: (lv, v) => { let map = lv.map; const P = present(lv), free = ABC.split('').map((c, i) => i).filter(i => !P.includes(i));
+      for (const i of P.slice(v)) map = map.map(r => r.replace(new RegExp(`[${ABC[i]}${ABC[i].toUpperCase()}]`, 'g'), '.'));
+      for (let k = 0; k < v - P.length && lv.extra && lv.extra[k]; k++) { const [a, b, c, d] = lv.extra[k]; map = put(put(map, c, d, ABC[free[k]].toUpperCase()), a, b, ABC[free[k]]); }
+      return { ...lv, map }; } },
+  // Элементы роста, уже добавленные в скелет: strip возвращает тот же уровень без элемента.
+  ELEMENTS: [{ name: 'утёнок на дорожке с начала', strip: lv => ({ ...lv, pre: [] }) }],
+};
+const SK = module.exports;
+
+// ===== mechanics/duckling-path/levels.js — дословно =====
+const EXTRA_LEVELS = (function (module) {
+// Дополнительные уровни «Дорожки для утят» (этап 6) — сверх трёх из skeleton.js; тот же вид данных, та же логика.
+// Проверяет ведущий: node pipeline2/tools/skeleton_check.js duckling-path --levels mechanics/duckling-path/levels.js → levels.json.
+// Числа уровней — в levels.json; в spec.md эти уровни перечислены идеями. По одной новой идее на уровень.
+module.exports = [
+  // 4. «Две миски»: у утёнка а две миски — сядет в первую, до которой дорастёт дорожка; рука выбирает, где он
+  //    перегородит очередь. Нижняя А — на пути к б: посадили на неё — и дорожка свободна вести б в карман.
+  //    Правая А — за будущим местом б: посадили туда — а заперт за сидящим б и домой не попадёт.
+  //    Миска Б прямо под б: коснуться её, пока б на траве, — проигрыш; карман входится сразу после взятия б.
+  { id: 'две миски',
+    map: ['#######',
+          '#....б#',
+          '#....Б#',
+          '#....А#',
+          '#Яа.А.#',
+          '#######'] },
+
+  // 5. «Двое на дорожке»: а и б уже стоят на заранее лежащих клетках — порядок очереди задан, миски кладутся
+  //    по нему (сначала А для заднего, потом Б для переднего; наоборот — передний сядет и запрёт заднего).
+  //    Миска В прямо над концом заранее лежащей дорожки: яд, пока в на траве; первый ход вверх — проигрыш.
+  { id: 'двое на дорожке',
+    pre: [[2, 5], [3, 5], [4, 5]],
+    map: ['########',
+          '#......#',
+          '#.А..в.#',
+          '#...Б..#',
+          '#...В..#',
+          '#Яаб...#',
+          '########'] },
+
+  // 6. «Карман напоследок»: миска Б — в тупике-кармане у правой стены; коснуться её, пока б на траве, — проигрыш,
+  //    поэтому заход в карман — последний отрезок. Миска А — в нижнем кармане у калитки: а надо взять и привезти,
+  //    пока конец дорожки не заперся в этом кармане.
+  { id: 'карман напоследок',
+    map: ['######',
+          '#...Б#',
+          '#.а..#',
+          '#....#',
+          '#Я.б.#',
+          '#.А..#',
+          '######'] },
+
+  // 7. «Трое»: три утёнка — порядок мисок вдоль дорожки = порядок взятия (а → А, б → Б, в → В), весь круг
+  //    планируется с первой клетки. Миска В стоит у самой калитки и кормится на возврате: первый ход вправо
+  //    кладёт её раньше, чем взят в, — проигрыш; Б — прямо под А, дорастёшь до них одной колонкой.
+  { id: 'трое',
+    map: ['#######',
+          '#.....#',
+          '#а....#',
+          '#..б..#',
+          '#ЯВ.вА#',
+          '#....Б#',
+          '#######'] },
+];
+return module.exports;
+})({ exports: {} });
+
+// ===== prototypes/duckling-path/assets.svg — лист спрайтов целиком внутри файла: страница работает сама, и по file:// тоже =====
+// Координаты спрайтов (сетка 128×128, 6 × 4): grass 0,0 · edge 128,0 · gate 256,0 · path-straight 384,0 · path-turn 512,0 · path-cap 640,0 ·
+// duck-a 0,128 · duck-b 128,128 · duck-v 256,128 · bowl-a 384,128 · bowl-b 512,128 · bowl-v 640,128 · home-a 0,256 · home-b 128,256 · home-v 256,256 ·
+// end-ring 384,256 · legal 512,256 · next 640,256 · danger 0,384 · sealed-bowl 128,384 · blocked 256,384 · step-arrow 384,384 · undo 512,384 · win 640,384
+const ASSETS_SVG = "\u003c?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"768\" height=\"512\" viewBox=\"0 0 768 512\" role=\"img\" aria-labelledby=\"sheet-title sheet-desc\">\n\u003ctitle id=\"sheet-title\">Дорожка для утят — 24 спрайта\u003c/title>\n\u003cdesc id=\"sheet-desc\">Шесть столбцов, четыре строки, шаг 128 пикселей. Прозрачный фон. Координаты и назначение — в комментарии.\u003c/desc>\n\u003c!--\nSPRITE ATLAS v1 — 768 × 512, сетка 6 × 4, каждая ячейка 128 × 128.\nНачало координат: верхний левый угол; pivot каждого спрайта (64,64).\nПрямоугольник кадра указан целиком; вокруг предметов сохранены прозрачные поля.\nSVG без внешних ресурсов, фильтров и шрифтов. Кадры содержат векторный текст А/Б/В.\nСлои игры: grass → path/edge → bowl → duck/home → end-ring → legal/next/danger/blocked → arrows.\nЦвета идентичности: А #497b7b, Б #617c99, В #8b7d9d; всегда дублировать буквой.\nЕДИНСТВЕННЫЙ тёплый цвет #b47a31 = миска раньше её хозяина (danger, sealed-bowl).\nВсе стрелки и круг конца нейтральные; круг у калитки не соединяется с началом пути.\ngrass            x=  0 y=  0 w=128 h=128 | Трава; основа свободной клетки.\nedge             x=128 y=  0 w=128 h=128 | Край двора; клетка недоступна.\ngate             x=256 y=  0 w=128 h=128 | Калитка; начало пути.\npath-straight    x=384 y=  0 w=128 h=128 | Прямая дорожка; соединения N–S, направление N; повороты 0/90/180/270°.\npath-turn        x=512 y=  0 w=128 h=128 | Поворот дорожки; S → E; для остальных углов поворот/отражение.\npath-cap         x=640 y=  0 w=128 h=128 | Окончание дорожки; вход с S. Круг конца — отдельный оверлей.\nduck-a           x=  0 y=128 w=128 h=128 | Утёнок А; ожидание/ходьба различаются основанием и стрелкой шага.\nduck-b           x=128 y=128 w=128 h=128 | Утёнок Б; ожидание/ходьба различаются основанием и стрелкой шага.\nduck-v           x=256 y=128 w=128 h=128 | Утёнок В; ожидание/ходьба различаются основанием и стрелкой шага.\nbowl-a           x=384 y=128 w=128 h=128 | Миска А; цвет + буква совпадают с утёнком.\nbowl-b           x=512 y=128 w=128 h=128 | Миска Б; цвет + буква совпадают с утёнком.\nbowl-v           x=640 y=128 w=128 h=128 | Миска В; цвет + буква совпадают с утёнком.\nhome-a           x=  0 y=256 w=128 h=128 | Утёнок А дома; нижняя перекладина обозначает непроходимость.\nhome-b           x=128 y=256 w=128 h=128 | Утёнок Б дома; нижняя перекладина обозначает непроходимость.\nhome-v           x=256 y=256 w=128 h=128 | Утёнок В дома; нижняя перекладина обозначает непроходимость.\nend-ring         x=384 y=256 w=128 h=128 | Конец пути; круг сохраняется даже под утёнком. Не соединять с калиткой.\nlegal            x=512 y=256 w=128 h=128 | Допустимое нажатие, без оценки последствий.\nnext             x=640 y=256 w=128 h=128 | Выбранное следующее нажатие; плюс и длинный пунктир, без тёплого цвета.\ndanger           x=  0 y=384 w=128 h=128 | Только миска раньше хозяина; янтарный не применяется к тупикам, победе или персонажам.\nsealed-bowl      x=128 y=384 w=128 h=128 | Уже потерянная миска: перечёркивание + тот же единственный янтарный смысл.\nblocked          x=256 y=384 w=128 h=128 | Тупик: диагональ в круге конца, нейтральный цвет.\nstep-arrow       x=384 y=384 w=128 h=128 | Автоматический шаг после следующей укладки; по умолчанию E.\nundo             x=512 y=384 w=128 h=128 | Отмена хода; восстанавливает дорожку и всех утят.\nwin              x=640 y=384 w=128 h=128 | Все дома; спокойная нейтральная отметка.\n-->\n\u003cdefs>\n\u003csymbol id=\"grass\" viewBox=\"0 0 128 128\">\u003crect x=\"1\" y=\"1\" width=\"126\" height=\"126\" rx=\"16\" fill=\"#e1e9e1\"/>\u003cpath d=\"M19 99l3-8 3 8m73-73l3-7 3 7M83 108l3-7 3 7\" stroke=\"#bdcdbf\" stroke-width=\"2.5\" fill=\"none\" stroke-linecap=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"edge\" viewBox=\"0 0 128 128\">\u003crect x=\"1\" y=\"1\" width=\"126\" height=\"126\" rx=\"14\" fill=\"#d2dad4\"/>\u003cpath d=\"M12 110L110 12M12 76L76 12M51 116L116 51\" stroke=\"#b9c6bd\" stroke-width=\"5\"/>\u003cpath d=\"M18 14v100M110 14v100M14 18h100M14 110h100\" stroke=\"#9eafa4\" stroke-width=\"5\" stroke-linecap=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"gate\" viewBox=\"0 0 128 128\">\u003cpath d=\"M20 104V31m88 73V31\" stroke=\"#62736e\" stroke-width=\"11\" stroke-linecap=\"round\"/>\u003cpath d=\"M27 45h74v46H27z\" fill=\"#edf1ec\" stroke=\"#70847a\" stroke-width=\"5\"/>\u003cpath d=\"M42 47v42m22-42v42m22-42v42\" stroke=\"#a8b7ae\" stroke-width=\"5\"/>\u003cpath d=\"M28 92h72\" stroke=\"#62736e\" stroke-width=\"5\"/>\u003ccircle cx=\"91\" cy=\"67\" r=\"4\" fill=\"#62736e\"/>\u003c/symbol>\n\u003csymbol id=\"path-straight\" viewBox=\"0 0 128 128\">\u003crect x=\"3\" y=\"3\" width=\"122\" height=\"122\" rx=\"18\" fill=\"#b9c5c1\" stroke=\"#96a6a1\" stroke-width=\"2\"/>\u003cpath d=\"M64 0v128\" stroke=\"#dde4e0\" stroke-width=\"23\" fill=\"none\"/>\u003cpath d=\"M56 67l8-9 8 9\" stroke=\"#71877e\" stroke-width=\"3\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"path-turn\" viewBox=\"0 0 128 128\">\u003crect x=\"3\" y=\"3\" width=\"122\" height=\"122\" rx=\"18\" fill=\"#b9c5c1\" stroke=\"#96a6a1\" stroke-width=\"2\"/>\u003cpath d=\"M64 128V77Q64 64 77 64H128\" stroke=\"#dde4e0\" stroke-width=\"23\" fill=\"none\"/>\u003cpath d=\"M86 56l9 8-9 8\" stroke=\"#71877e\" stroke-width=\"3\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"path-cap\" viewBox=\"0 0 128 128\">\u003crect x=\"3\" y=\"3\" width=\"122\" height=\"122\" rx=\"18\" fill=\"#b9c5c1\" stroke=\"#96a6a1\" stroke-width=\"2\"/>\u003cpath d=\"M64 128V64\" stroke=\"#dde4e0\" stroke-width=\"23\" fill=\"none\" stroke-linecap=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"duck-a\" viewBox=\"0 0 128 128\">\u003cellipse cx=\"61\" cy=\"103\" rx=\"40\" ry=\"8\" fill=\"#344c4a\" opacity=\".11\"/>\u003cpath d=\"M45 91l-7 10h14m18-10l-3 10h14\" stroke=\"#778782\" stroke-width=\"4\" fill=\"none\" stroke-linecap=\"round\"/>\u003cpath d=\"M22 69l-9-13 22 8\" fill=\"#d3dfd9\" stroke=\"#778d83\" stroke-width=\"2\"/>\u003cpath d=\"M29 66C30 55 50 51 64 55L78 48C75 24 85 18 96 22C110 27 108 46 98 51L94 76C87 96 30 98 25 79Z\" fill=\"#f6f8f4\" stroke=\"#778d83\" stroke-width=\"2.5\" stroke-linejoin=\"round\"/>\u003cpath d=\"M101 35l16 6-16 4\" fill=\"#91a3a0\" stroke=\"#778d83\" stroke-width=\"2\" stroke-linejoin=\"round\"/>\u003ccircle cx=\"97\" cy=\"31\" r=\"2.4\" fill=\"#344c4a\"/>\u003cpath d=\"M78 48l18 7\" stroke=\"#497b7b\" stroke-width=\"6\"/>\u003cpath d=\"M38 68Q58 48 78 64Q77 84 56 86Q43 82 38 68Z\" fill=\"#497b7b\"/>\u003ctext x=\"59\" y=\"77\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"23\" font-weight=\"600\" fill=\"#fff\">А\u003c/text>\u003c/symbol>\n\u003csymbol id=\"duck-b\" viewBox=\"0 0 128 128\">\u003cellipse cx=\"61\" cy=\"103\" rx=\"40\" ry=\"8\" fill=\"#344c4a\" opacity=\".11\"/>\u003cpath d=\"M45 91l-7 10h14m18-10l-3 10h14\" stroke=\"#778782\" stroke-width=\"4\" fill=\"none\" stroke-linecap=\"round\"/>\u003cpath d=\"M22 69l-9-13 22 8\" fill=\"#d3dfd9\" stroke=\"#778d83\" stroke-width=\"2\"/>\u003cpath d=\"M29 66C30 55 50 51 64 55L78 48C75 24 85 18 96 22C110 27 108 46 98 51L94 76C87 96 30 98 25 79Z\" fill=\"#f6f8f4\" stroke=\"#778d83\" stroke-width=\"2.5\" stroke-linejoin=\"round\"/>\u003cpath d=\"M101 35l16 6-16 4\" fill=\"#91a3a0\" stroke=\"#778d83\" stroke-width=\"2\" stroke-linejoin=\"round\"/>\u003ccircle cx=\"97\" cy=\"31\" r=\"2.4\" fill=\"#344c4a\"/>\u003cpath d=\"M78 48l18 7\" stroke=\"#617c99\" stroke-width=\"6\"/>\u003cpath d=\"M38 68Q58 48 78 64Q77 84 56 86Q43 82 38 68Z\" fill=\"#617c99\"/>\u003ctext x=\"59\" y=\"77\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"23\" font-weight=\"600\" fill=\"#fff\">Б\u003c/text>\u003c/symbol>\n\u003csymbol id=\"duck-v\" viewBox=\"0 0 128 128\">\u003cellipse cx=\"61\" cy=\"103\" rx=\"40\" ry=\"8\" fill=\"#344c4a\" opacity=\".11\"/>\u003cpath d=\"M45 91l-7 10h14m18-10l-3 10h14\" stroke=\"#778782\" stroke-width=\"4\" fill=\"none\" stroke-linecap=\"round\"/>\u003cpath d=\"M22 69l-9-13 22 8\" fill=\"#d3dfd9\" stroke=\"#778d83\" stroke-width=\"2\"/>\u003cpath d=\"M29 66C30 55 50 51 64 55L78 48C75 24 85 18 96 22C110 27 108 46 98 51L94 76C87 96 30 98 25 79Z\" fill=\"#f6f8f4\" stroke=\"#778d83\" stroke-width=\"2.5\" stroke-linejoin=\"round\"/>\u003cpath d=\"M101 35l16 6-16 4\" fill=\"#91a3a0\" stroke=\"#778d83\" stroke-width=\"2\" stroke-linejoin=\"round\"/>\u003ccircle cx=\"97\" cy=\"31\" r=\"2.4\" fill=\"#344c4a\"/>\u003cpath d=\"M78 48l18 7\" stroke=\"#8b7d9d\" stroke-width=\"6\"/>\u003cpath d=\"M38 68Q58 48 78 64Q77 84 56 86Q43 82 38 68Z\" fill=\"#8b7d9d\"/>\u003ctext x=\"59\" y=\"77\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"23\" font-weight=\"600\" fill=\"#fff\">В\u003c/text>\u003c/symbol>\n\u003csymbol id=\"bowl-a\" viewBox=\"0 0 128 128\">\u003cellipse cx=\"64\" cy=\"107\" rx=\"47\" ry=\"8\" fill=\"#344c4a\" opacity=\".10\"/>\u003cpath d=\"M17 78Q20 112 64 113Q108 112 111 78\" fill=\"#497b7b\" stroke=\"#497b7b\" stroke-width=\"3\"/>\u003cellipse cx=\"64\" cy=\"78\" rx=\"47\" ry=\"17\" fill=\"#f6f8f4\" stroke=\"#497b7b\" stroke-width=\"5\"/>\u003cellipse cx=\"64\" cy=\"78\" rx=\"34\" ry=\"10\" fill=\"#dce5df\"/>\u003ctext x=\"64\" y=\"109\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"21\" font-weight=\"600\" fill=\"#fff\">А\u003c/text>\u003c/symbol>\n\u003csymbol id=\"bowl-b\" viewBox=\"0 0 128 128\">\u003cellipse cx=\"64\" cy=\"107\" rx=\"47\" ry=\"8\" fill=\"#344c4a\" opacity=\".10\"/>\u003cpath d=\"M17 78Q20 112 64 113Q108 112 111 78\" fill=\"#617c99\" stroke=\"#617c99\" stroke-width=\"3\"/>\u003cellipse cx=\"64\" cy=\"78\" rx=\"47\" ry=\"17\" fill=\"#f6f8f4\" stroke=\"#617c99\" stroke-width=\"5\"/>\u003cellipse cx=\"64\" cy=\"78\" rx=\"34\" ry=\"10\" fill=\"#dce5df\"/>\u003ctext x=\"64\" y=\"109\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"21\" font-weight=\"600\" fill=\"#fff\">Б\u003c/text>\u003c/symbol>\n\u003csymbol id=\"bowl-v\" viewBox=\"0 0 128 128\">\u003cellipse cx=\"64\" cy=\"107\" rx=\"47\" ry=\"8\" fill=\"#344c4a\" opacity=\".10\"/>\u003cpath d=\"M17 78Q20 112 64 113Q108 112 111 78\" fill=\"#8b7d9d\" stroke=\"#8b7d9d\" stroke-width=\"3\"/>\u003cellipse cx=\"64\" cy=\"78\" rx=\"47\" ry=\"17\" fill=\"#f6f8f4\" stroke=\"#8b7d9d\" stroke-width=\"5\"/>\u003cellipse cx=\"64\" cy=\"78\" rx=\"34\" ry=\"10\" fill=\"#dce5df\"/>\u003ctext x=\"64\" y=\"109\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"21\" font-weight=\"600\" fill=\"#fff\">В\u003c/text>\u003c/symbol>\n\u003csymbol id=\"home-a\" viewBox=\"0 0 128 128\">\u003cellipse cx=\"64\" cy=\"107\" rx=\"47\" ry=\"8\" fill=\"#344c4a\" opacity=\".10\"/>\u003cpath d=\"M17 78Q20 112 64 113Q108 112 111 78\" fill=\"#497b7b\" stroke=\"#497b7b\" stroke-width=\"3\"/>\u003cellipse cx=\"64\" cy=\"78\" rx=\"47\" ry=\"17\" fill=\"#f6f8f4\" stroke=\"#497b7b\" stroke-width=\"5\"/>\u003cellipse cx=\"64\" cy=\"78\" rx=\"34\" ry=\"10\" fill=\"#dce5df\"/>\u003cg transform=\"translate(4,-5) scale(.93)\">\u003cellipse cx=\"61\" cy=\"103\" rx=\"40\" ry=\"8\" fill=\"#344c4a\" opacity=\".11\"/>\u003cpath d=\"M22 69l-9-13 22 8\" fill=\"#d3dfd9\" stroke=\"#778d83\" stroke-width=\"2\"/>\u003cpath d=\"M29 66C30 55 50 51 64 55L78 48C75 24 85 18 96 22C110 27 108 46 98 51L94 76C87 96 30 98 25 79Z\" fill=\"#f6f8f4\" stroke=\"#778d83\" stroke-width=\"2.5\" stroke-linejoin=\"round\"/>\u003cpath d=\"M101 35l16 6-16 4\" fill=\"#91a3a0\" stroke=\"#778d83\" stroke-width=\"2\" stroke-linejoin=\"round\"/>\u003ccircle cx=\"97\" cy=\"31\" r=\"2.4\" fill=\"#344c4a\"/>\u003cpath d=\"M78 48l18 7\" stroke=\"#497b7b\" stroke-width=\"6\"/>\u003cpath d=\"M38 68Q58 48 78 64Q77 84 56 86Q43 82 38 68Z\" fill=\"#497b7b\"/>\u003ctext x=\"59\" y=\"77\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"23\" font-weight=\"600\" fill=\"#fff\">А\u003c/text>\u003c/g>\u003cpath d=\"M29 116h70m-64-5v10m58-10v10\" stroke=\"#497b7b\" stroke-width=\"5\" stroke-linecap=\"round\"/>\u003ctext x=\"64\" y=\"111\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"20\" font-weight=\"600\" fill=\"#fff\">А\u003c/text>\u003c/symbol>\n\u003csymbol id=\"home-b\" viewBox=\"0 0 128 128\">\u003cellipse cx=\"64\" cy=\"107\" rx=\"47\" ry=\"8\" fill=\"#344c4a\" opacity=\".10\"/>\u003cpath d=\"M17 78Q20 112 64 113Q108 112 111 78\" fill=\"#617c99\" stroke=\"#617c99\" stroke-width=\"3\"/>\u003cellipse cx=\"64\" cy=\"78\" rx=\"47\" ry=\"17\" fill=\"#f6f8f4\" stroke=\"#617c99\" stroke-width=\"5\"/>\u003cellipse cx=\"64\" cy=\"78\" rx=\"34\" ry=\"10\" fill=\"#dce5df\"/>\u003cg transform=\"translate(4,-5) scale(.93)\">\u003cellipse cx=\"61\" cy=\"103\" rx=\"40\" ry=\"8\" fill=\"#344c4a\" opacity=\".11\"/>\u003cpath d=\"M22 69l-9-13 22 8\" fill=\"#d3dfd9\" stroke=\"#778d83\" stroke-width=\"2\"/>\u003cpath d=\"M29 66C30 55 50 51 64 55L78 48C75 24 85 18 96 22C110 27 108 46 98 51L94 76C87 96 30 98 25 79Z\" fill=\"#f6f8f4\" stroke=\"#778d83\" stroke-width=\"2.5\" stroke-linejoin=\"round\"/>\u003cpath d=\"M101 35l16 6-16 4\" fill=\"#91a3a0\" stroke=\"#778d83\" stroke-width=\"2\" stroke-linejoin=\"round\"/>\u003ccircle cx=\"97\" cy=\"31\" r=\"2.4\" fill=\"#344c4a\"/>\u003cpath d=\"M78 48l18 7\" stroke=\"#617c99\" stroke-width=\"6\"/>\u003cpath d=\"M38 68Q58 48 78 64Q77 84 56 86Q43 82 38 68Z\" fill=\"#617c99\"/>\u003ctext x=\"59\" y=\"77\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"23\" font-weight=\"600\" fill=\"#fff\">Б\u003c/text>\u003c/g>\u003cpath d=\"M29 116h70m-64-5v10m58-10v10\" stroke=\"#617c99\" stroke-width=\"5\" stroke-linecap=\"round\"/>\u003ctext x=\"64\" y=\"111\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"20\" font-weight=\"600\" fill=\"#fff\">Б\u003c/text>\u003c/symbol>\n\u003csymbol id=\"home-v\" viewBox=\"0 0 128 128\">\u003cellipse cx=\"64\" cy=\"107\" rx=\"47\" ry=\"8\" fill=\"#344c4a\" opacity=\".10\"/>\u003cpath d=\"M17 78Q20 112 64 113Q108 112 111 78\" fill=\"#8b7d9d\" stroke=\"#8b7d9d\" stroke-width=\"3\"/>\u003cellipse cx=\"64\" cy=\"78\" rx=\"47\" ry=\"17\" fill=\"#f6f8f4\" stroke=\"#8b7d9d\" stroke-width=\"5\"/>\u003cellipse cx=\"64\" cy=\"78\" rx=\"34\" ry=\"10\" fill=\"#dce5df\"/>\u003cg transform=\"translate(4,-5) scale(.93)\">\u003cellipse cx=\"61\" cy=\"103\" rx=\"40\" ry=\"8\" fill=\"#344c4a\" opacity=\".11\"/>\u003cpath d=\"M22 69l-9-13 22 8\" fill=\"#d3dfd9\" stroke=\"#778d83\" stroke-width=\"2\"/>\u003cpath d=\"M29 66C30 55 50 51 64 55L78 48C75 24 85 18 96 22C110 27 108 46 98 51L94 76C87 96 30 98 25 79Z\" fill=\"#f6f8f4\" stroke=\"#778d83\" stroke-width=\"2.5\" stroke-linejoin=\"round\"/>\u003cpath d=\"M101 35l16 6-16 4\" fill=\"#91a3a0\" stroke=\"#778d83\" stroke-width=\"2\" stroke-linejoin=\"round\"/>\u003ccircle cx=\"97\" cy=\"31\" r=\"2.4\" fill=\"#344c4a\"/>\u003cpath d=\"M78 48l18 7\" stroke=\"#8b7d9d\" stroke-width=\"6\"/>\u003cpath d=\"M38 68Q58 48 78 64Q77 84 56 86Q43 82 38 68Z\" fill=\"#8b7d9d\"/>\u003ctext x=\"59\" y=\"77\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"23\" font-weight=\"600\" fill=\"#fff\">В\u003c/text>\u003c/g>\u003cpath d=\"M29 116h70m-64-5v10m58-10v10\" stroke=\"#8b7d9d\" stroke-width=\"5\" stroke-linecap=\"round\"/>\u003ctext x=\"64\" y=\"111\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"20\" font-weight=\"600\" fill=\"#fff\">В\u003c/text>\u003c/symbol>\n\u003csymbol id=\"end-ring\" viewBox=\"0 0 128 128\">\u003ccircle cx=\"64\" cy=\"64\" r=\"54\" fill=\"none\" stroke=\"#344c4a\" stroke-width=\"4\"/>\u003ccircle cx=\"64\" cy=\"8\" r=\"5\" fill=\"#344c4a\"/>\u003c/symbol>\n\u003csymbol id=\"legal\" viewBox=\"0 0 128 128\">\u003crect x=\"8\" y=\"8\" width=\"112\" height=\"112\" rx=\"17\" fill=\"none\" stroke=\"#7e968c\" stroke-width=\"3\" stroke-dasharray=\"5 9\"/>\u003c/symbol>\n\u003csymbol id=\"next\" viewBox=\"0 0 128 128\">\u003crect x=\"7\" y=\"7\" width=\"114\" height=\"114\" rx=\"17\" fill=\"#344c4a\" fill-opacity=\".045\" stroke=\"#344c4a\" stroke-width=\"4\" stroke-dasharray=\"12 6\"/>\u003ccircle cx=\"22\" cy=\"22\" r=\"12\" fill=\"#344c4a\"/>\u003cpath d=\"M16 22h12m-6-6v12\" stroke=\"#fff\" stroke-width=\"2.5\" stroke-linecap=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"danger\" viewBox=\"0 0 128 128\">\u003crect x=\"7\" y=\"7\" width=\"114\" height=\"114\" rx=\"17\" fill=\"#b47a31\" fill-opacity=\".11\" stroke=\"#b47a31\" stroke-width=\"4\"/>\u003cpath d=\"M22 12L35 34H9Z\" fill=\"#b47a31\"/>\u003cpath d=\"M22 19v7m0 3v1\" stroke=\"#fff\" stroke-width=\"2.5\" stroke-linecap=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"sealed-bowl\" viewBox=\"0 0 128 128\">\u003crect x=\"7\" y=\"7\" width=\"114\" height=\"114\" rx=\"17\" fill=\"none\" stroke=\"#b47a31\" stroke-width=\"4\"/>\u003cpath d=\"M27 20l74 88m-2-88l-74 88\" stroke=\"#b47a31\" stroke-width=\"6\" stroke-linecap=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"blocked\" viewBox=\"0 0 128 128\">\u003ccircle cx=\"64\" cy=\"64\" r=\"53\" fill=\"none\" stroke=\"#344c4a\" stroke-width=\"5\"/>\u003cpath d=\"M25 25l78 78\" stroke=\"#344c4a\" stroke-width=\"6\" stroke-linecap=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"step-arrow\" viewBox=\"0 0 128 128\">\u003cpath d=\"M17 64h88m-20-17l20 17-20 17\" fill=\"none\" stroke=\"#344c4a\" stroke-width=\"5\" stroke-dasharray=\"9 6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"undo\" viewBox=\"0 0 128 128\">\u003cpath d=\"M45 29L20 54l25 25M22 54h48q38 0 38 25t-38 25\" fill=\"none\" stroke=\"#344c4a\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"win\" viewBox=\"0 0 128 128\">\u003ccircle cx=\"64\" cy=\"64\" r=\"48\" fill=\"#e1e9e1\" stroke=\"#70877c\" stroke-width=\"3\"/>\u003cpath d=\"M39 64l17 17 34-36\" fill=\"none\" stroke=\"#344c4a\" stroke-width=\"8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003c/symbol>\n\u003c/defs>\n\u003cuse href=\"#grass\" x=\"0\" y=\"0\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#edge\" x=\"128\" y=\"0\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#gate\" x=\"256\" y=\"0\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#path-straight\" x=\"384\" y=\"0\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#path-turn\" x=\"512\" y=\"0\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#path-cap\" x=\"640\" y=\"0\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#duck-a\" x=\"0\" y=\"128\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#duck-b\" x=\"128\" y=\"128\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#duck-v\" x=\"256\" y=\"128\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#bowl-a\" x=\"384\" y=\"128\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#bowl-b\" x=\"512\" y=\"128\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#bowl-v\" x=\"640\" y=\"128\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#home-a\" x=\"0\" y=\"256\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#home-b\" x=\"128\" y=\"256\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#home-v\" x=\"256\" y=\"256\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#end-ring\" x=\"384\" y=\"256\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#legal\" x=\"512\" y=\"256\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#next\" x=\"640\" y=\"256\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#danger\" x=\"0\" y=\"384\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#sealed-bowl\" x=\"128\" y=\"384\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#blocked\" x=\"256\" y=\"384\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#step-arrow\" x=\"384\" y=\"384\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#undo\" x=\"512\" y=\"384\" width=\"128\" height=\"128\"/>\n\u003cuse href=\"#win\" x=\"640\" y=\"384\" width=\"128\" height=\"128\"/>\n\u003c/svg>\n";
+
+// ===== Партия, журнал плейтеста и хук window.DUCKLING_PATH — без экрана =====
+const counts = S => ({ home: S.ducks.filter(d => d.st === 's').length, onPath: S.ducks.filter(d => d.st === 'w').length, N: S.ducks.length });
+// миски, легшие на дорожку раньше хозяина с травы
+const lostBowls = S => S.ducks.filter(d => d.st === 'g' && d.bowls.some(b => S.path.some(p => same(p, b)))).map(d => d.name.toUpperCase()).join('');
+
+main();
+
+function main() {
+  const ALL = SK.levels.concat(EXTRA_LEVELS);
+  const TITLE = ['Накрест', 'Миска у калитки', 'Утёнок на дорожке', 'Две миски', 'Двое на дорожке', 'Карман напоследок', 'Трое'];
+  // par и планы — из skeleton.json и levels.json (skeleton_check 2)
+  const REPORT = [
+    { par: 9, plan: ['вправо', 'вправо', 'вверх', 'вверх', 'вверх', 'вверх', 'вверх', 'влево', 'влево'] },
+    { par: 11, plan: ['вверх', 'вверх', 'вправо', 'вверх', 'вправо', 'вправо', 'вниз', 'вниз', 'влево', 'влево', 'вниз'] },
+    { par: 8, plan: ['вверх', 'вверх', 'влево', 'влево', 'влево', 'вниз', 'вправо', 'вправо'] },
+    { par: 8, plan: ['вправо', 'вправо', 'вправо', 'вверх', 'вверх', 'вверх', 'вправо', 'вниз'] },
+    { par: 11, plan: ['вправо', 'вверх', 'вверх', 'вверх', 'влево', 'влево', 'влево', 'вниз', 'вправо', 'вправо', 'вниз'] },
+    { par: 12, plan: ['вверх', 'вверх', 'вправо', 'вниз', 'вниз', 'вниз', 'вправо', 'вверх', 'вверх', 'вверх', 'вверх', 'вправо'] },
+    { par: 13, plan: ['вверх', 'вверх', 'вправо', 'вниз', 'вправо', 'вниз', 'вправо', 'вправо', 'вниз', 'влево', 'влево', 'влево', 'вверх'] },
+  ];
+  const ARROW = { вправо: '→', вниз: '↓', влево: '←', вверх: '↑' };
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const now = () => Date.now();
+  // журнал плейтеста — по уровню: время до первой победы, ходы, отмены (какой ход и зачем), рестарты, тупики, проигрыши от чужой миски, подсказки
+  const G = { level: 1, cur: init(ALL[0]), history: [], preview: null, view: null, on: null, modal: false, ALL, TITLE,
+    log: ALL.map((lv, i) => ({ n: i + 1, id: lv.id, loaded: false, moves: 0, movesAtWin: null, undos: 0, undoLost: 0, undoDead: 0, undoSeat: 0, undoTake: 0, undoWin: 0, undoPlain: 0, undoList: [],
+      restarts: 0, deads: [], losses: [], miss: { duck: 0, bowl: 0, path: 0, edge: 0, grass: 0 }, hints: 0, won: false, winMs: null, accumMs: 0, sinceMs: null, seq: [] })) };
+  // время уровня идёт, только пока страница видима и журнал не открыт
+  const active = () => (typeof document === 'undefined' || !document.hidden) && !G.modal;
+  const elapsed = r => r.accumMs + (r.sinceMs != null ? now() - r.sinceMs : 0);
+  const pause = r => { if (r.sinceMs != null) { r.accumMs += now() - r.sinceMs; r.sinceMs = null; } };
+  const resume = r => { if (r.sinceMs == null && active()) r.sinceMs = now(); };
+  G.pause = pause; G.resume = resume;
+  const emit = () => { if (G.on) G.on(); };
+
+  const state = () => {
+    const S = G.cur, c = counts(S), w = won(S), l = lost(S), o = over(S);
+    return { t: G.history.length, level: G.level, id: S.lv.id, title: TITLE[G.level - 1], intro: !!S.lv.intro, won: w, lost: l, dead: o && !w && !l, over: o,
+      path: S.path.map(p => p.slice()), end: S.path[S.path.length - 1].slice(), gate: S.path[0].slice(), map: S.lv.map.slice(),
+      ducks: S.ducks.map(d => ({ name: d.name, at: d.at.slice(), bowls: d.bowls.map(b => b.slice()), st: d.st, i: d.i })), home: c.home, onPath: c.onPath, N: c.N };
+  };
+
+  function journalText() {
+    const secs = ms => { const s = Math.round(ms / 1000); return s < 60 ? s + ' с' : Math.floor(s / 60) + ' мин ' + String(s % 60).padStart(2, '0') + ' с'; };
+    const L = ['Дорожка для утят — журнал плейтеста, ' + new Date().toLocaleString('ru-RU')];
+    G.log.forEach((r, i) => {
+      if (!r.loaded) { L.push('Уровень ' + r.n + ' «' + r.id + '»: не начат'); return; }
+      const head = r.won ? 'первая победа за ' + secs(r.winMs) + ' · ходов до победы ' + r.movesAtWin : 'победы нет · на уровне ' + secs(elapsed(r));
+      const m = r.miss;
+      L.push('Уровень ' + r.n + ' «' + r.id + '»' + (G.ALL[i].intro ? ' (вводный)' : '') + ': ' + head + ' · ходы ' + r.moves +
+        ' · отмены ' + r.undos + ' (после проигрыша ' + r.undoLost + ', после тупика ' + r.undoDead + ', после посадки ' + r.undoSeat + ', после взятия ' + r.undoTake + ', обычных ' + r.undoPlain + (r.undoWin ? ', после победы ' + r.undoWin : '') + ')' +
+        ' · рестарты ' + r.restarts + ' · тупики ' + r.deads.length + ' · проигрыши от чужой миски ' + r.losses.length +
+        (r.losses.length ? ' (' + r.losses.map(x => 'миска ' + x.bowls + ', ход ' + x.t).join('; ') + ')' : '') +
+        ' · касания мимо ' + (m.duck + m.bowl + m.path + m.edge + m.grass) + ' (утята ' + m.duck + ', миски ' + m.bowl + ', дорожка ' + m.path + ', край ' + m.edge + ', трава ' + m.grass + ')' +
+        ' · подсказки ' + r.hints + ' (в прототипе подсказок нет)');
+      if (r.undoList.length) L.push('  отмены по ходам: ' + r.undoList.map(u => '№' + u.k + ' (' + ARROW[u.move] + ') — ' + u.why).join('; '));
+      if (r.seq.length) L.push('  ' + (r.seq.length > 400 ? r.seq.slice(0, 200).join(' ') + ' … ' + r.seq.slice(-200).join(' ') : r.seq.join(' ')));
+    });
+    L.push('Пометки: → ↑ ↓ ← сторона, куда легла клетка; маленькая буква — легла на утёнка, большая — на миску; × миска потеряна раньше хозяина; ∎ тупик; ⟲ отмена (№ — какой ход отмотан); ⟳ заново; ✓ победа');
+    return L.join('\n');
+  }
+
+  const H = {
+    load(n) {
+      n = Math.max(1, Math.min(ALL.length, Math.floor(Number(n)) || 1));
+      const old = G.log[G.level - 1]; if (old.loaded) pause(old);
+      G.level = n; G.cur = init(ALL[n - 1]); G.history = []; G.preview = null;
+      const r = G.log[n - 1]; r.loaded = true; resume(r);
+      emit(); return state();
+    },
+    state,
+    // допустимые ходы — как в скелете; в оконченном положении (победа, потеря миски, тупик — по over скелета) ходов нет
+    legal: () => over(G.cur) ? [] : legal(G.cur),
+    step(move) {
+      const S = G.cur;
+      if (over(S) || !legal(S).includes(move)) return null;
+      const prev = S; G.history.push(prev); G.cur = apply(prev, move); G.preview = null;
+      const N = G.cur, r = G.log[G.level - 1], w = won(N), l = lost(N), dead = !w && !l && over(N); r.moves++;
+      const e = N.path[N.path.length - 1], ch = at(prev.lv, e[0], e[1]), tag = ABC.includes(ch) ? ch : (ABC.toUpperCase().includes(ch) ? ch : '');
+      r.seq.push(ARROW[move] + tag + (w ? '✓' : l ? '×' : dead ? '∎' : ''));
+      if (l) r.losses.push({ t: G.history.length, bowls: lostBowls(N) });
+      if (dead) r.deads.push({ t: G.history.length });
+      if (w && !r.won) { r.won = true; r.winMs = elapsed(r); r.movesAtWin = r.moves; }
+      emit(); return state();
+    },
+    undo() {
+      if (!G.history.length) return state();
+      const r = G.log[G.level - 1], cur = G.cur, prev = G.history[G.history.length - 1], k = G.history.length;
+      let why;
+      if (lost(cur)) { why = 'после проигрыша: миска ' + lostBowls(cur) + ' раньше хозяина'; r.undoLost++; }
+      else if (!won(cur) && over(cur)) { why = 'после тупика: концу дорожки некуда расти'; r.undoDead++; }
+      else if (won(cur)) { why = 'после победы'; r.undoWin++; }
+      else {
+        const seated = prev.ducks.filter((d, i) => d.st === 'w' && cur.ducks[i].st === 's').map(d => d.name.toUpperCase());
+        const taken = prev.ducks.filter((d, i) => d.st === 'g' && cur.ducks[i].st !== 'g').map(d => d.name);
+        if (seated.length) { why = 'после посадки ' + seated.join(''); r.undoSeat++; }
+        else if (taken.length) { why = 'после взятия ' + taken.join(''); r.undoTake++; }
+        else { why = 'обычная'; r.undoPlain++; }
+      }
+      const last = cur.path.length > 1 ? [cur.path[cur.path.length - 2], cur.path[cur.path.length - 1]] : [cur.path[0], cur.path[0]];
+      const back = Object.keys(DIRS).find(m => last[0][0] + DIRS[m][0] === last[1][0] && last[0][1] + DIRS[m][1] === last[1][1]);
+      r.undos++; r.undoList.push({ k, move: back, why }); r.seq.push('⟲' + k);
+      G.cur = G.history.pop(); G.preview = null;
+      emit(); return state();
+    },
+    restart() {
+      const r = G.log[G.level - 1];
+      if (G.history.length) { r.restarts++; r.seq.push('⟳'); }
+      G.cur = init(ALL[G.level - 1]); G.history = []; G.preview = null;
+      emit(); return state();
+    },
+    // только для тестов, на игру не влияют
+    names: () => H.legal().map(m => ({ move: m, name: SK.moveName(m) })),
+    cellXY(m) { return G.view ? G.view.cellXY(m) : null; },
+    btnXY(label) { return G.view ? G.view.btnXY(label) : null; },
+    plan: () => REPORT[G.level - 1].plan.slice(),
+    journal: journalText,
+  };
+  window.DUCKLING_PATH = H;
+  // касание по двору, не сделавшее хода (для журнала: пробует ли игрокиня нажать на утёнка или миску, куда дорожка не лежит)
+  G.miss = p => {
+    const ch = at(G.cur.lv, p[0], p[1]), on = G.cur.path.some(q => same(q, p)), r = G.log[G.level - 1];
+    if (ABC.includes(ch)) r.miss.duck++; else if (ABC.toUpperCase().includes(ch)) r.miss.bowl++; else if (ch === '#') r.miss.edge++; else if (on || ch === 'Я') r.miss.path++; else r.miss.grass++;
+  };
+  G.log[0].loaded = true; resume(G.log[0]);
+  if (typeof document !== 'undefined') initUI(G, H);
+}
+
+// ===== Экран: canvas со спрайтами из assets.svg, подсветка «что сделает клетка», касания, кнопки, журнал =====
+function initUI(G, H) {
+  const $ = s => document.getElementById(s);
+  const board = $('board'), canvas = $('c'), ctx = canvas.getContext('2d');
+  const el = { undo: $('undo'), restart: $('restart'), next: $('next'), copy: $('copy'), lv: $('lv'), lvname: $('lvname'), ov: $('ov'), jt: $('jt'), jn: $('jn'), close: $('close') };
+  const FONT = '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
+  const INK = '#304540', MUTED = '#6b7c74', LINE = '#d6ded7', AMBER = '#b47a31', BG = '#fafbf9', BOARD = '#c4d0c6', STATUS = '#eff3ef', STATUS_AMBER = '#f7f0e6';
+  const ANG = { вправо: 0, вниз: 90, влево: 180, вверх: 270 };
+  const ARROW = { вправо: '→', вниз: '↓', влево: '←', вверх: '↑' };
+  // координаты спрайтов — из комментария в начале assets.svg (лист 768 × 512, клетка 128)
+  const SHEET = { grass: [0, 0], edge: [128, 0], gate: [256, 0], 'path-straight': [384, 0], 'path-turn': [512, 0], 'path-cap': [640, 0],
+    'duck-a': [0, 128], 'duck-b': [128, 128], 'duck-v': [256, 128], 'bowl-a': [384, 128], 'bowl-b': [512, 128], 'bowl-v': [640, 128],
+    'home-a': [0, 256], 'home-b': [128, 256], 'home-v': [256, 256], 'end-ring': [384, 256], legal: [512, 256], next: [640, 256],
+    danger: [0, 384], 'sealed-bowl': [128, 384], blocked: [256, 384], 'step-arrow': [384, 384], undo: [512, 384], win: [640, 384] };
+  const SS = 2;                                   // лист растянут в 2×: чётче на плотных экранах; рисунок тот же
+  const img = new Image(); let ready = false;
+  img.onload = () => { ready = true; draw(); };
+  img.onerror = () => { ready = false; draw(); };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(ASSETS_SVG.replace('width="768" height="512"', 'width="1536" height="1024"'));
+  let geo = null, ptr = null;
+  const suf = n => ({ а: 'a', б: 'b', в: 'v', г: 'v' })[n] || 'a';
+  const dirTo = (p, q) => Object.keys(DIRS).find(m => p[0] + DIRS[m][0] === q[0] && p[1] + DIRS[m][1] === q[1]);
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+  G.on = () => { layout(); syncButtons(); draw(); };
+  G.view = {
+    cellXY(m) {
+      if (!geo || !DIRS[m]) return null;
+      const e = G.cur.path[G.cur.path.length - 1], x = e[0] + DIRS[m][0], y = e[1] + DIRS[m][1];
+      if (x < geo.x0 || y < geo.y0 || x > geo.x1 || y > geo.y1) return null;
+      const r = canvas.getBoundingClientRect(), [X, Y] = cellRect(x, y);
+      return [Math.round(r.left + canvas.clientLeft + window.scrollX + X + geo.c / 2), Math.round(r.top + canvas.clientTop + window.scrollY + Y + geo.c / 2)];
+    },
+    btnXY(label) {
+      const b = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === label);
+      if (!b || b.disabled || !b.getClientRects().length) return null;
+      const r = b.getBoundingClientRect();
+      return [Math.round(r.left + window.scrollX + r.width / 2), Math.round(r.top + window.scrollY + r.height / 2)];
+    },
+  };
+
+  // ---- геометрия: двор = ограничивающий прямоугольник не-краевых клеток, клетка, забор ----
+  function layout() {
+    const map = G.cur.lv.map, dpr = Math.min(window.devicePixelRatio || 1, 3);
+    let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+    map.forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== '#') { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } }));
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, pad = 8, hudH = 34, statusH = 34;
+    const CW = Math.max(280, board.clientWidth), maxBoardH = Math.max(240, Math.min(560, window.innerHeight - 260));
+    const c = Math.max(34, Math.floor(Math.min((CW - 2 * pad) / (w + 0.34), maxBoardH / (h + 0.34), 120)));
+    const mg = Math.max(8, Math.round(c * 0.17)), bw = w * c + 2 * mg, bh = h * c + 2 * mg, bx = Math.round((CW - bw) / 2), by = hudH + 4;
+    geo = { W: CW, H: by + bh + statusH, c, w, h, x0, y0, x1, y1, bx, by, bw, bh, mg, hudH, statusY: by + bh + 6 };
+    canvas.style.width = geo.W + 'px'; canvas.style.height = geo.H + 'px';
+    if (canvas.width !== Math.round(geo.W * dpr) || canvas.height !== Math.round(geo.H * dpr)) { canvas.width = Math.round(geo.W * dpr); canvas.height = Math.round(geo.H * dpr); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function cellRect(x, y) { return [geo.bx + geo.mg + (x - geo.x0) * geo.c, geo.by + geo.mg + (y - geo.y0) * geo.c]; }
+
+  // ---- примитивы ----
+  function rr(x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r); ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath(); }
+  function text(s, x, y, o) { o = o || {}; ctx.font = (o.weight || 400) + ' ' + (o.size || 13) + 'px ' + FONT; ctx.textAlign = o.align || 'left'; ctx.textBaseline = o.baseline || 'alphabetic'; ctx.fillStyle = o.color || INK; ctx.fillText(s, x, y); }
+  function line(x1, y1, x2, y2, color, w) { ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.restore(); }
+  function spr(name, x, y, s) {
+    const p = SHEET[name]; if (!p) return;
+    if (ready) { ctx.drawImage(img, p[0] * SS, p[1] * SS, 128 * SS, 128 * SS, x, y, s, s); return; }
+    // пока лист не загрузился — пятна того же смысла
+    const k = name.split('-')[0]; ctx.lineWidth = 1.5;
+    if (name === 'grass') { rr(x + 1, y + 1, s - 2, s - 2, s * .12); ctx.fillStyle = '#e1e9e1'; ctx.fill(); }
+    else if (name === 'edge') { rr(x + 1, y + 1, s - 2, s - 2, s * .11); ctx.fillStyle = '#d2dad4'; ctx.fill(); ctx.strokeStyle = '#9eafa4'; ctx.stroke(); }
+    else if (k === 'path') { rr(x + 3, y + 3, s - 6, s - 6, s * .14); ctx.fillStyle = '#b9c5c1'; ctx.fill(); }
+    else if (k === 'duck' || k === 'home') { ctx.beginPath(); ctx.ellipse(x + s * .5, y + s * .55, s * .3, s * .26, 0, 0, Math.PI * 2); ctx.fillStyle = '#f6f8f4'; ctx.fill(); ctx.strokeStyle = '#778d83'; ctx.stroke(); }
+    else if (k === 'bowl') { ctx.beginPath(); ctx.ellipse(x + s / 2, y + s * .6, s * .37, s * .2, 0, 0, Math.PI * 2); ctx.fillStyle = '#f6f8f4'; ctx.fill(); ctx.strokeStyle = '#778d83'; ctx.stroke(); }
+    else if (name === 'end-ring' || name === 'blocked') { ctx.beginPath(); ctx.arc(x + s / 2, y + s / 2, s * .42, 0, Math.PI * 2); ctx.strokeStyle = '#344c4a'; ctx.lineWidth = 3; ctx.stroke(); }
+    else if (name === 'legal' || name === 'next') { ctx.setLineDash([5, 9]); rr(x + s * .06, y + s * .06, s * .88, s * .88, s * .13); ctx.strokeStyle = name === 'next' ? '#344c4a' : '#7e968c'; ctx.lineWidth = 2.5; ctx.stroke(); ctx.setLineDash([]); }
+    else if (name === 'danger' || name === 'sealed-bowl') { rr(x + 5, y + 5, s - 10, s - 10, s * .13); ctx.strokeStyle = AMBER; ctx.lineWidth = 3; ctx.stroke(); }
+    else if (name === 'gate') { rr(x + s * .15, y + s * .25, s * .7, s * .5, 4); ctx.fillStyle = '#edf1ec'; ctx.fill(); ctx.strokeStyle = '#70847a'; ctx.stroke(); }
+    else if (name === 'win') { ctx.beginPath(); ctx.arc(x + s / 2, y + s / 2, s * .4, 0, Math.PI * 2); ctx.fillStyle = '#e1e9e1'; ctx.fill(); ctx.strokeStyle = '#70877c'; ctx.stroke(); }
+  }
+  function sprRot(name, cx, cy, s, a, flip) { const p = SHEET[name]; if (!p || !ready) return; ctx.save(); ctx.translate(cx, cy); if (a) ctx.rotate(a * Math.PI / 180); if (flip) ctx.scale(-1, 1); ctx.drawImage(img, p[0] * SS, p[1] * SS, 128 * SS, 128 * SS, -s / 2, -s / 2, s, s); ctx.restore(); }
+
+  // ---- что сделает ход m: берём apply скелета и сравниваем положение до и после ----
+  function previewInfo(S, m) {
+    const N = apply(S, m), w = won(N), l = lost(N), ev = [];
+    S.ducks.forEach((d, k) => {
+      const q = N.ducks[k];
+      if (d.st === 'g' && q.st !== 'g') ev.push({ k, kind: 'taken', name: d.name.toUpperCase() });
+      else if (d.st === 'w' && q.st === 's') ev.push({ k, kind: 'seated', name: d.name.toUpperCase() });
+      else if (d.st === 'w' && q.i > d.i) ev.push({ k, kind: 'step', name: d.name.toUpperCase(), dir: dirTo(d.at, q.at) });
+    });
+    return { lost: l, lostBowls: lostBowls(N), dead: !w && !l && over(N), won: w, ev };
+  }
+  function caption(S, m) {
+    const inf = previewInfo(S, m), parts = [];
+    if (inf.lost) parts.push('миска ' + inf.lostBowls + ' потеряется: хозяин ещё на траве');
+    else {
+      inf.ev.forEach(x => parts.push(x.name + (x.kind === 'taken' ? ' встанет впереди' : x.kind === 'seated' ? ' сядет дома' : ' шагнёт')));
+      if (!parts.length) parts.push('утята на траве останутся на месте');
+      if (inf.won) parts.push('все будут дома'); else if (inf.dead) parts.push('концу дорожки некуда будет расти');
+    }
+    return ARROW[m] + ' ' + cap(m) + '. ' + cap(parts.join('; ')) + '.';
+  }
+
+  // ---- клетка дорожки: прямая / поворот / окончание, поворот и отражение — как в визреференсе ----
+  function drawPathTile(S, p, i) {
+    const L = S.path.length - 1, prev = i > 0 ? dirTo(p, S.path[i - 1]) : null, next = i < L ? dirTo(p, S.path[i + 1]) : null;
+    const [X, Y] = cellRect(p[0], p[1]), cx = X + geo.c / 2, cy = Y + geo.c / 2;
+    let name, a = 0, flip = false;
+    if (prev && next) {
+      if (ANG[next] === (ANG[prev] + 180) % 360) { name = 'path-straight'; a = ANG[next] - 270; }
+      else { name = 'path-turn'; if (ANG[prev] === (ANG[next] + 90) % 360) a = ANG[next]; else { a = ANG[next] - 180; flip = true; } }
+    } else if (prev) { name = 'path-cap'; a = ANG[prev] - 90; }
+    else if (next) { name = 'path-cap'; a = ANG[next] - 90; }
+    else { name = 'path-cap'; a = 0; }
+    sprRot(name, cx, cy, geo.c, ((a % 360) + 360) % 360, flip);
+  }
+
+  function drawHud(S) {
+    const g = geo, c = counts(S), y = 22;
+    text('Дома ', 10, y, { size: 15, color: MUTED });
+    const w1 = ctx.measureText('Дома ').width; text(c.home + ' из ' + c.N, 10 + w1, y, { size: 15, weight: 600 });
+    ctx.font = '600 15px ' + FONT; const w2 = ctx.measureText(c.onPath + '').width; ctx.font = '400 15px ' + FONT;
+    const w3 = ctx.measureText('На дорожке ').width, xr = g.W - 10;
+    text(String(c.onPath), xr - w2, y, { size: 15, weight: 600 }); text('На дорожке ', xr - w2 - w3, y, { size: 15, color: MUTED });
+    line(10, y + 10, g.W - 10, y + 10, LINE, 2); line(10, y + 14, g.W - 10, y + 14, LINE, 2);
+  }
+
+  function drawBoard(S) {
+    const g = geo, c = g.c, L = S.path.length - 1, ended = over(S), ls = H.legal(), pv = G.preview;
+    // забор: мягкий прямоугольник вокруг двора; внутри — трава и край двора
+    rr(g.bx, g.by, g.bw, g.bh, Math.round(c * 0.22)); ctx.fillStyle = BOARD; ctx.fill();
+    for (let y = g.y0; y <= g.y1; y++) for (let x = g.x0; x <= g.x1; x++) { const [X, Y] = cellRect(x, y); spr(at(S.lv, x, y) === '#' ? 'edge' : 'grass', X, Y, c); }
+    S.path.forEach((p, i) => drawPathTile(S, p, i));
+    { const [X, Y] = cellRect(S.path[0][0], S.path[0][1]); spr('gate', X, Y, c); }
+    // допустимые клетки: рамка, опасная миска (янтарный — только этот запрет), ореол утёнка, которого возьмут
+    const info = {};
+    if (!ended) ls.forEach(m => {
+      const inf = info[m] = previewInfo(S, m), e = S.path[L], [X, Y] = cellRect(e[0] + DIRS[m][0], e[1] + DIRS[m][1]);
+      spr(inf.lost ? 'danger' : 'legal', X, Y, c);
+      if (!inf.lost && inf.ev.some(x => x.kind === 'taken')) { ctx.beginPath(); ctx.arc(X + c / 2, Y + c * .56, c * .44, 0, Math.PI * 2); ctx.fillStyle = 'rgba(52,76,74,0.10)'; ctx.fill(); }
+    });
+    // миски: на дорожке остались только потерянные (севший утёнок — домом); затем утята
+    S.ducks.forEach(d => d.bowls.forEach(b => { if (d.st === 's') return; const [X, Y] = cellRect(b[0], b[1]); spr('bowl-' + suf(d.name), X, Y, c); }));
+    S.ducks.forEach(d => { if (d.st === 's') { const [X, Y] = cellRect(d.at[0], d.at[1]); spr('home-' + suf(d.name), X, Y, c); } });
+    S.ducks.forEach(d => { if (d.st !== 's') { const [X, Y] = cellRect(d.at[0], d.at[1]); spr('duck-' + suf(d.name), X, Y, c); } });
+    { const [X, Y] = cellRect(S.path[L][0], S.path[L][1]); spr('end-ring', X, Y, c); }
+    // до хода: миска взятого утёнка — сядет (галочка); клетка, после которой концу некуда расти, — маленький перечёркнутый круг
+    if (!ended) ls.forEach(m => {
+      const inf = info[m], e = S.path[L], [X, Y] = cellRect(e[0] + DIRS[m][0], e[1] + DIRS[m][1]);
+      if (inf.lost) return;
+      if (inf.ev.some(x => x.kind === 'seated')) spr('win', X + c * 0.07, Y + c * 0.07, Math.round(c * 0.3));
+      if (inf.dead) spr('blocked', X + c - Math.round(c * 0.27) - Math.round(c * 0.07), Y + Math.round(c * 0.07), Math.round(c * 0.27));
+    });
+    // предпросмотр нажатия: клетка «+» и стрелки автоматического шага
+    if (pv && !ended && ls.includes(pv)) {
+      const e = S.path[L], [X, Y] = cellRect(e[0] + DIRS[pv][0], e[1] + DIRS[pv][1]);
+      spr('next', X, Y, c);
+      previewInfo(S, pv).ev.forEach(x => {
+        if (x.kind === 'step') { const [DX, DY] = cellRect(S.ducks[x.k].at[0], S.ducks[x.k].at[1]); sprRot('step-arrow', DX + c / 2, DY + c / 2, Math.round(c * 0.43), ANG[x.dir], false); }
+      });
+    }
+    // тупик: диагональ в круге конца; потеря миски: перечёркивание на клетке конца
+    { const [X, Y] = cellRect(S.path[L][0], S.path[L][1]); if (!won(S) && !lost(S) && ended) spr('blocked', X, Y, c); if (lost(S)) spr('sealed-bowl', X, Y, c); }
+  }
+
+  function drawStatus(S) {
+    const g = geo; let s = '', color = INK, bg = STATUS, icon = null;
+    if (lost(S)) { s = 'Миска ' + lostBowls(S) + ' потеряна — отмените ход'; bg = STATUS_AMBER; color = AMBER; icon = 'danger'; }
+    else if (won(S)) { s = G.level === G.ALL.length ? 'Все дома · это последний уровень' : 'Все дома'; icon = 'win'; }
+    else if (over(S)) { s = 'Тупик — отмените ход'; icon = 'blocked'; }
+    else if (G.preview) s = caption(S, G.preview);
+    if (s) {
+      ctx.font = '500 13px ' + FONT; let tw = ctx.measureText(s).width; const maxW = g.W - 16 - 22 - 22 - 10;
+      while (tw > maxW && s.length > 4) { s = s.slice(0, -2) + '…'; tw = ctx.measureText(s).width; }
+      const w = Math.min(g.W - 16, tw + 22 + 12), h = 28, x = Math.round((g.W - w) / 2), y = g.statusY;
+      rr(x, y, w, h, 8); ctx.fillStyle = bg; ctx.fill();
+      spr(icon, x + 7, y + 5, 18); text(s, x + 32, y + 19, { size: 13, weight: 500, color });
+    }
+    const c = counts(S);
+    canvas.setAttribute('aria-label', s || 'Дорожка для утят: дома ' + c.home + ' из ' + c.N + ', на дорожке ' + c.onPath);
+  }
+
+  function draw() {
+    if (!geo) return;
+    const S = G.cur, g = geo;
+    ctx.clearRect(0, 0, g.W, g.H); ctx.fillStyle = BG; ctx.fillRect(0, 0, g.W, g.H);
+    drawHud(S); drawBoard(S); drawStatus(S);
+  }
+
+  function syncButtons() {
+    const h = G.history.length > 0;
+    el.undo.disabled = !h; el.restart.disabled = !h;
+    el.next.classList.toggle('hidden', !(won(G.cur) && G.level < G.ALL.length));
+    el.lv.textContent = 'Уровень ' + G.level + ' из ' + G.ALL.length; el.lvname.textContent = G.TITLE[G.level - 1];
+  }
+
+  // ---- управление: касание или клик по клетке двора; пока палец держат (или мышь наведена) — видно, что сделает этот ход ----
+  function cellAt(e) {
+    if (!geo) return null;
+    const r = canvas.getBoundingClientRect(), x = e.clientX - r.left - canvas.clientLeft - geo.bx - geo.mg, y = e.clientY - r.top - canvas.clientTop - geo.by - geo.mg;
+    const ix = Math.floor(x / geo.c), iy = Math.floor(y / geo.c);
+    if (x < 0 || y < 0 || ix >= geo.w || iy >= geo.h) return null;
+    return [geo.x0 + ix, geo.y0 + iy];
+  }
+  function moveAt(e) {
+    const p = cellAt(e); if (!p || over(G.cur)) return null;
+    const S = G.cur, e2 = S.path[S.path.length - 1];
+    return H.legal().find(m => e2[0] + DIRS[m][0] === p[0] && e2[1] + DIRS[m][1] === p[1]) || null;
+  }
+  function setPreview(m) { if (G.preview === m) return; G.preview = m; draw(); }
+  canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button !== 0) return; ptr = e.pointerId; try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* без захвата */ } setPreview(moveAt(e)); e.preventDefault(); });
+  canvas.addEventListener('pointermove', e => { if (ptr !== null) { if (e.pointerId !== ptr) return; } else if (e.pointerType !== 'mouse' || e.buttons) return; setPreview(moveAt(e)); });
+  canvas.addEventListener('pointerup', e => {
+    if (ptr !== e.pointerId) return; ptr = null;
+    const m = moveAt(e), p = cellAt(e); setPreview(null);
+    if (m) H.step(m); else if (p && !over(G.cur)) G.miss(p);
+    e.preventDefault();
+  });
+  canvas.addEventListener('pointercancel', e => { if (ptr === e.pointerId) ptr = null; setPreview(null); });
+  canvas.addEventListener('pointerleave', () => { if (ptr === null) setPreview(null); });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  el.undo.onclick = () => H.undo();
+  el.restart.onclick = () => H.restart();
+  el.next.onclick = () => H.load(G.level + 1);
+  el.close.onclick = closeJournal;
+  el.copy.onclick = openJournal;
+  function openJournal() {
+    const t = H.journal(), r = G.log[G.level - 1];
+    el.jt.value = t; G.modal = true; G.pause(r); el.ov.classList.remove('hidden');
+    let note;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        el.jn.textContent = '';
+        navigator.clipboard.writeText(t).then(() => { el.jn.textContent = 'Журнал скопирован в буфер обмена.'; }, () => { el.jn.textContent = 'Не удалось скопировать автоматически — выделите текст и скопируйте вручную.'; });
+        return;
+      }
+      el.jt.focus(); el.jt.select(); el.jt.setSelectionRange(0, t.length);
+      note = document.execCommand('copy') ? 'Журнал скопирован в буфер обмена.' : 'Выделите текст и скопируйте вручную.';
+    } catch (e) { note = 'Выделите текст и скопируйте вручную.'; }
+    el.jn.textContent = note;
+  }
+  function closeJournal() { G.modal = false; el.ov.classList.add('hidden'); G.resume(G.log[G.level - 1]); }
+  document.addEventListener('visibilitychange', () => { const r = G.log[G.level - 1]; if (document.hidden) G.pause(r); else G.resume(r); });
+  window.addEventListener('resize', () => { layout(); draw(); });
+
+  layout(); syncButtons(); draw();
+}
+})();
+</script>
+
+<!-- Как играть / How to play: добавлено при выкладке на сайт игр -->
+<style>
+#htp-ov{position:fixed;inset:0;z-index:2147483000;background:rgba(40,50,55,.45);display:none;align-items:center;justify-content:center;padding:16px}
+#htp-ov.on{display:flex}
+#htp-card{background:#fffdf7;color:#2c3236;max-width:460px;width:100%;max-height:86vh;overflow:auto;border-radius:16px;padding:16px 18px 14px;box-shadow:0 10px 40px rgba(0,0,0,.25);font:16px/1.45 -apple-system,"Segoe UI",Roboto,sans-serif}
+#htp-card .htp-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px}
+#htp-card h2{margin:0;font-size:20px}
+#htp-card ul{margin:0;padding-left:20px}#htp-card li{margin:0 0 8px}
+#htp-card .htp-lang{flex:none;display:flex;border:1px solid #c9d3d6;border-radius:9px;overflow:hidden}
+#htp-card .htp-lang button{border:0;background:none;padding:3px 8px;font-family:inherit;font-size:13px;line-height:1.2;color:#5b6468;cursor:pointer}
+#htp-card .htp-lang button.cur{background:#3f6b57;color:#fff}
+#htp-card .htp-note{color:#6b7478;font-size:14px;margin:4px 0 0}
+#htp-card .htp-go{display:block;width:100%;margin-top:10px;padding:11px;border:0;border-radius:10px;background:#3f6b57;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+#htp-fixed{position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:2147482999;border:1px solid #c9d3d6;background:#fffdf7;color:#2c3236;border-radius:14px;padding:4px 12px;font:14px/1.2 -apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer}
+</style>
+<div id="htp-ov" role="dialog" aria-modal="true" aria-labelledby="htp-h"><div id="htp-card">
+<div class="htp-top"><h2 id="htp-h"></h2><div class="htp-lang"><button type="button" data-l="ru">RU</button><button type="button" data-l="en">EN</button></div></div>
+<ul id="htp-list"></ul><p class="htp-note" id="htp-note"></p><button class="htp-go" type="button" id="htp-go"></button></div></div>
+<script>
+(function(){
+  var T={"ru": {"title": "Как играть: Дорожка для утят", "items": ["<b>Цель:</b> все утята сидят в своих мисках.", "<b>Ваш ход</b> — коснуться свободной клетки рядом с концом дорожки: дорожка удлиняется туда.", "Сразу после этого каждый утёнок на дорожке делает шаг к её концу. Утёнок с травы, на которого легла дорожка, встаёт впереди всех.", "Дошёл до своей миски — садится в неё навсегда и загораживает путь тем, кто сзади. Мимо чужой миски проходят.", "<b>Проигрыш:</b> дорожка легла на миску утёнка, который ещё на траве. Любой ход можно отменить — сколько угодно раз."], "note": "Сама игра пока только на русском.", "go": "Понятно, играть", "btn": "Как играть"}, "en": {"title": "How to play: Path for Ducklings", "items": ["<b>Goal:</b> every duckling sits in its own bowl.", "<b>Your move:</b> tap a free cell next to the end of the path — the path grows there.", "Right after that every duckling on the path takes one step towards its end. A duckling from the grass that the path reaches steps in front of everyone.", "A duckling that reaches its own bowl sits in it for good and blocks the way for those behind. Other ducklings' bowls are walked past.", "<b>You lose</b> if the path covers the bowl of a duckling still on the grass. Any move can be undone, as many times as you like."], "note": "The game itself is in Russian for now; this card explains the rules.", "go": "Got it, play", "btn": "How to play"}}, SLUG='duckling-path', FIXED=false, KEY='htp-seen:'+SLUG, ov=document.getElementById('htp-ov');
+  function get(k){try{return localStorage.getItem(k);}catch(e){return null;}} function set(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+  var q=(location.search.match(/[?&]lang=(ru|en)/)||[])[1];
+  var lang=q||get('games-lang')||((navigator.language||'').toLowerCase().indexOf('ru')===0?'ru':'en');
+  var b=document.createElement('button'); b.type='button';
+  function paint(){var t=T[lang];document.getElementById('htp-h').textContent=t.title;document.getElementById('htp-list').innerHTML=t.items.map(function(i){return '<li>'+i+'</li>';}).join('');
+    document.getElementById('htp-note').textContent=t.note;document.getElementById('htp-go').textContent=t.go;b.textContent=t.btn;
+    [].forEach.call(ov.querySelectorAll('.htp-lang button'),function(x){x.classList.toggle('cur',x.getAttribute('data-l')===lang);});}
+  function open(){paint();ov.classList.add('on');} function close(){ov.classList.remove('on');set(KEY,'1');}
+  [].forEach.call(ov.querySelectorAll('.htp-lang button'),function(x){x.addEventListener('click',function(){lang=x.getAttribute('data-l');set('games-lang',lang);paint();});});
+  document.getElementById('htp-go').addEventListener('click',close);
+  ov.addEventListener('click',function(e){if(e.target===ov)close();});
+  var copy=document.getElementById('copy');
+  if(copy&&copy.parentNode&&!FIXED){copy.insertAdjacentElement('beforebegin',b);} else {b.id='htp-fixed';document.body.appendChild(b);}
+  b.addEventListener('click',open); paint();
+  if(get(KEY)!=='1'&&!/[?&](selftest|level|test)=/.test(location.search))open();
+})();
+</script>
+</body>
+</html>
