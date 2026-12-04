@@ -13,51 +13,93 @@
     })();
   </script>
   <style>
-    :root { --bg: #f6f5f1; --ink: #1c1b19; --mute: #6b675f; --card: #ffffff; --line: #e2dfd6; --accent: #b4441f; --tag: #efece4; }
+    :root { --bg: #f6f5f1; --ink: #1c1b19; --mute: #6b675f; --card: #ffffff; --line: #e2dfd6; --accent: #b4441f; --tag: #efece4; --bar: rgba(246,245,241,.92); }
     @media (prefers-color-scheme: dark) {
-      :root { --bg: #141412; --ink: #ecebe6; --mute: #9a968c; --card: #1e1d1a; --line: #33312c; --accent: #f08a5d; --tag: #2a2824; }
+      :root { --bg: #141412; --ink: #ecebe6; --mute: #9a968c; --card: #1e1d1a; --line: #33312c; --accent: #f08a5d; --tag: #2a2824; --bar: rgba(20,20,18,.92); }
     }
     * { box-sizing: border-box; }
-    body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-    main { max-width: 960px; margin: 0 auto; padding: 40px 16px 64px; }
-    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
-    h1 { margin: 0; font-size: 32px; letter-spacing: -0.02em; }
-    .intro { margin: 0 0 8px; max-width: 680px; }
-    .intro + .intro { color: var(--mute); }
-    section { margin-top: 36px; }
-    section > h2 { margin: 0 0 4px; font-size: 22px; }
-    section > p { margin: 0 0 14px; color: var(--mute); max-width: 680px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
-    .card { display: flex; flex-direction: column; gap: 6px; padding: 18px 20px; background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    html { -webkit-text-size-adjust: 100%; scroll-padding-top: 104px; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-tap-highlight-color: transparent; }
+    main { max-width: 960px; margin: 0 auto; padding: 0 max(16px, env(safe-area-inset-right)) calc(48px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+    .top { position: sticky; top: 0; z-index: 5; margin: 0 -16px; padding: calc(10px + env(safe-area-inset-top)) 16px 8px; background: var(--bar);
+           -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    h1 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
+    .chips { display: flex; gap: 8px; margin-top: 8px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+    .chips::-webkit-scrollbar { display: none; }
+    .chips a { flex: none; padding: 7px 12px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); color: var(--ink); text-decoration: none; font-size: 14px; white-space: nowrap; }
+    .chips a b { color: var(--mute); font-weight: 600; margin-left: 4px; }
+    .intro { margin: 16px 0 0; max-width: 680px; }
+    details.more { margin-top: 8px; color: var(--mute); max-width: 680px; }
+    details.more summary { cursor: pointer; color: var(--accent); list-style: none; padding: 6px 0; }
+    details.more summary::-webkit-details-marker { display: none; }
+    details.more p { margin: 4px 0 0; }
+    section { margin-top: 28px; }
+    section > h2 { margin: 0 0 4px; font-size: 21px; }
+    section > p { margin: 0 0 12px; color: var(--mute); max-width: 680px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+    .card { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 0 0 14px; overflow: hidden; background: var(--card); border: 1px solid var(--line); border-radius: 14px;
             color: inherit; text-decoration: none; transition: border-color .15s, transform .15s; }
+    .card > *:not(.thumb) { margin-left: 16px; margin-right: 16px; }
     .card:hover, .card:focus-visible { border-color: var(--accent); transform: translateY(-2px); outline: none; }
-    .card h2 { margin: 0; font-size: 19px; }
-    .card p { margin: 0; color: var(--mute); }
+    .card .thumb { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--tag); border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+    .card h2 { margin-top: 6px; font-size: 19px; line-height: 1.25; }
+    .card:not(:has(.thumb)) h2 { margin-top: 14px; }
+    .card p { margin-top: 0; margin-bottom: 0; color: var(--mute); }
     .card p.how { color: var(--ink); font-size: 15px; }
-    .card p.tags { margin-top: auto; padding-top: 6px; font-size: 13px; color: var(--mute); }
+    .card p.tags { margin-top: auto; padding-top: 4px; font-size: 13px; color: var(--mute); }
     .card p.tags span.t { display: inline-block; background: var(--tag); border-radius: 6px; padding: 1px 7px; margin: 2px 4px 0 0; }
+    .card .play { align-self: flex-start; margin-top: 4px; padding: 8px 16px; border-radius: 999px; background: var(--accent); color: #fff; font-weight: 600; font-size: 15px; }
+    .card .howbtn { display: none; }
     .lang { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; flex: none; }
-    .lang button { border: 0; background: var(--card); color: var(--mute); padding: 6px 12px; font: inherit; font-size: 14px; cursor: pointer; }
+    .lang button { border: 0; background: var(--card); color: var(--mute); min-width: 44px; min-height: 36px; padding: 6px 12px; font: inherit; font-size: 14px; cursor: pointer; }
     .lang button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
     [data-lang="ru"] main [lang="en"], [data-lang="en"] main [lang="ru"] { display: none; }
+    /* Телефон: строка-карточка — превью слева, текст справа; «как играть» раскрывается по кнопке */
+    @media (max-width: 600px) {
+      h1 { font-size: 22px; }
+      .grid { grid-template-columns: 1fr; gap: 10px; }
+      .card { display: grid; grid-template-columns: 112px 1fr; column-gap: 12px; row-gap: 3px; padding: 10px; border-radius: 12px; }
+      .card > *:not(.thumb) { margin: 0; grid-column: 2; }
+      .card:not(:has(.thumb)) > * { grid-column: 1 / -1; }
+      .card .thumb { grid-column: 1; grid-row: 1 / span 4; width: 112px; height: 84px; aspect-ratio: auto; border: 1px solid var(--line); border-radius: 8px; margin: 0; }
+      .card h2 { margin: 0; font-size: 17px; }
+      .card:not(:has(.thumb)) h2 { margin: 0; }
+      .card p { font-size: 14px; line-height: 1.4; }
+      .card p.how { display: none; grid-column: 1 / -1; margin-top: 6px; padding: 8px 10px; background: var(--tag); border-radius: 8px; }
+      .card.open p.how { display: block; }
+      .card p.tags { font-size: 12px; padding-top: 2px; }
+      .card .row { grid-column: 1 / -1; display: flex; gap: 8px; margin-top: 8px; }
+      .card .play { margin: 0; flex: 1; text-align: center; min-height: 40px; display: flex; align-items: center; justify-content: center; }
+      .card .howbtn { display: flex; align-items: center; justify-content: center; flex: 1; min-height: 40px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 15px; }
+    }
   </style>
 </head>
 <body>
   <main>
-    <header>
-      <h1><span lang="ru">Игры</span><span lang="en">Games</span></h1>
-      <div class="lang" role="group" aria-label="Язык / Language">
-        <button type="button" data-l="ru">RU</button><button type="button" data-l="en">EN</button>
-      </div>
-    </header>
+    <div class="top">
+      <header>
+        <h1><span lang="ru">Игры</span><span lang="en">Games</span></h1>
+        <div class="lang" role="group" aria-label="Язык / Language">
+          <button type="button" data-l="ru">RU</button><button type="button" data-l="en">EN</button>
+        </div>
+      </header>
+      <nav class="chips" aria-label="Разделы / Sections">
+        <a href="#games"><span lang="ru">Игры</span><span lang="en">Games</span><b data-count="games"></b></a>
+        <a href="#combined"><span lang="ru">Прототипы: несколько механик</span><span lang="en">Prototypes: several mechanics</span><b data-count="combined"></b></a>
+        <a href="#mechanics"><span lang="ru">Прототипы: одна механика</span><span lang="en">Prototypes: one mechanic</span><b data-count="mechanics"></b></a>
+      </nav>
+    </div>
     <p class="intro">
       <span lang="ru">Наши браузерные игры и прототипы игровых механик. Всё открывается прямо в браузере, ничего ставить не нужно; лучше всего — на телефоне.</span>
       <span lang="en">Our browser games and game-mechanic prototypes. Everything runs right in the browser, nothing to install; best on a phone.</span>
     </p>
-    <p class="intro">
+    <details class="more"><summary><span lang="ru">Чем игры отличаются от прототипов ▾</span><span lang="en">Games vs prototypes ▾</span></summary>
+      <p>
       <span lang="ru">Игры — большие сборки с собственным оформлением, обычно на десятки уровней. Прототипы — короткие проверки одной идеи: несколько уровней и простая графика. В каждом прототипе есть кнопка «Как играть» или «Правила», а «Скопировать журнал» сохраняет запись вашей игры — пришлите её автору, если играете по его просьбе.</span>
       <span lang="en">Games are full builds with their own art, usually with dozens of levels. Prototypes are quick tests of a single idea: a few levels and plain graphics. Every prototype has a “How to play” or «Правила» (rules) button, and “Скопировать журнал” (copy log) saves a record of your play — send it to the author if you're testing for them.</span>
-    </p>
+      </p>
+    </details>
 
     <section id="games">
       <h2><span lang="ru">Игры</span><span lang="en">Games</span></h2>
@@ -206,6 +248,29 @@
         paint();
       });
       paint();
+      // Превью: thumbs/<игра>.webp, если есть; кнопки «Играть» и «Как играть» в каждой карточке.
+      var cards = document.querySelectorAll('a.card');
+      for (var j = 0; j < cards.length; j++) (function (a) {
+        var slug = (a.getAttribute('href') || '').replace(/\/.*$/, '');
+        if (slug) {
+          var img = new Image(); img.className = 'thumb'; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
+          img.onerror = function () { if (img.parentNode) img.parentNode.removeChild(img); };
+          img.src = 'thumbs/' + slug + '.webp'; a.insertBefore(img, a.firstChild);
+        }
+        var row = document.createElement('span'); row.className = 'row';
+        var how = a.querySelector('p.how');
+        if (how) {
+          var hb = document.createElement('span'); hb.className = 'howbtn'; hb.setAttribute('role', 'button'); hb.setAttribute('aria-expanded', 'false');
+          hb.innerHTML = '<span lang="ru">Как играть</span><span lang="en">How to play</span>';
+          hb.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); var o = a.classList.toggle('open'); hb.setAttribute('aria-expanded', o ? 'true' : 'false'); });
+          row.appendChild(hb);
+        }
+        var pl = document.createElement('span'); pl.className = 'play'; pl.innerHTML = '<span lang="ru">Играть ▶</span><span lang="en">Play ▶</span>';
+        row.appendChild(pl); a.appendChild(row);
+      })(cards[j]);
+      var secs = ['games', 'combined', 'mechanics'];
+      for (var k = 0; k < secs.length; k++) { var sec = document.getElementById(secs[k]), b = document.querySelector('[data-count="' + secs[k] + '"]');
+        if (sec && b) b.textContent = sec.querySelectorAll('a.card').length; }
     })();
   </script>
 </body>
