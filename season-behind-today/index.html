@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>Отрытая пора — видит ли игрокиня с одного взгляда, за скольких камней «сегодня» идёт каждая отрытая луковица и сколько её клумбе осталось поры?</title>
+<style>
+:root{--ink:#354942;--muted:#66796f;--paper:#f6f7f0;--line:#cbd3c8;--green:#457368;--fail:#9a5b4a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--paper);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.4;-webkit-text-size-adjust:100%}
+.app{display:flex;flex-direction:column;height:100vh;height:100dvh;max-width:720px;margin:0 auto;padding:10px 14px 12px}
+.eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:650}
+h1{font-size:12.5px;font-weight:500;color:var(--muted);margin:4px 0 8px;line-height:1.4;overflow-wrap:anywhere}
+.hud{display:flex;justify-content:space-between;align-items:baseline;gap:8px 12px;font-size:15px;flex-wrap:wrap}
+#lv{font-weight:650}
+#lv small{font-weight:500;font-size:13px;color:var(--muted);margin-left:6px}
+#score{font-size:14px;color:var(--muted);white-space:nowrap}
+#status{font-size:12px;letter-spacing:.02em;color:var(--muted);margin:4px 0 6px;min-height:17px}
+#board{position:relative;flex:1 1 0;min-height:200px;background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+canvas#c{display:block;width:100%;height:100%;touch-action:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.msg{min-height:20px;font-size:14px;margin:8px 0 6px;line-height:1.35}
+.msg.win{color:var(--ink);font-weight:600}
+.msg.fail{color:var(--fail);font-weight:600}
+.bar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.bar button{font:inherit;font-size:13px;line-height:1.2;min-width:0;overflow:hidden;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 4px;min-height:44px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;align-content:center;gap:3px 6px;cursor:pointer;-webkit-tap-highlight-color:transparent;text-align:center}
+.bar button:disabled{opacity:.42;cursor:default}
+.bar button.primary{border-color:var(--green);box-shadow:0 0 0 2px rgba(69,115,104,.18)}
+.bar button.icon canvas{width:22px;height:22px;flex:none}
+#journal{white-space:pre-wrap;font:11.5px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px;margin:8px 0 0;max-height:42dvh;overflow:auto}
+#journal[hidden]{display:none}
+.copied{font-size:12px;color:var(--muted);margin:6px 0 0}
+#closejr{font:inherit;font-size:13px;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 6px;min-height:44px;width:100%;margin-top:8px;cursor:pointer}
+#closejr[hidden],.copied[hidden]{display:none}
+@media(max-width:360px){.bar{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="eyebrow">Отрытая пора · прототип</div>
+  <h1>Видит ли игрокиня 30–50 с одного взгляда, за скольких камней «сегодня» идёт каждая отрытая луковица и сколько её клумбе осталось поры, — и приятно ли ей вести сад без таймера, поправляя промах отменой?</h1>
+  <div class="hud"><div id="lv">Уровень 1 из 10</div><div id="score">цветёт 0 из 0</div></div>
+  <div id="status"></div>
+  <div id="board"><canvas id="c"></canvas></div>
+  <div id="msg" class="msg" aria-live="polite"></div>
+  <div class="bar">
+    <button id="undo" type="button">Отменить ход</button>
+    <button id="restart" type="button" class="icon">Заново</button>
+    <button id="next" type="button" disabled>Дальше</button>
+    <button id="copy" type="button">Скопировать журнал</button>
+  </div>
+  <pre id="journal" hidden></pre>
+  <div id="copied" class="copied" hidden></div>
+  <button id="closejr" type="button" hidden>Закрыть журнал</button>
+</div>
+<script id="main">
+(function () {
+  'use strict';
+  // ===== Скелет правил — дословно из mechanics/season-behind-today/skeleton.js =====
+  const SK = (function () { const module = { exports: {} };
+    // Скелет «Отрытой поры»: правила без экрана. Дорожка из len камней; «сегодня» — зайчик на камне 1,
+    // каждым ходом шагает на камень вперёд. Ход — нажать на камень. Если камень позади «сегодня», под ним
+    // зарыта луковица и на камне никто не стоит — луковица отрывается на этот камень (глубокая сначала
+    // отдаёт верхние слои: нажим снимает слой, последний поднимает её; слой бывает толще — из карточки);
+    // любой другой нажим — «сегодня» просто шагает (в скелете такой ход один: «ждать»). Сразу такт:
+    // «сегодня» шагает вперёд и каждая отрытая луковица — тоже, оставаясь ровно на столько камней позади
+    // «сегодня», на сколько была отрыта (дорога d; двое на одном камне не бывают, порядок не меняется).
+    // Вступив на свою клумбу, луковица зацветает и уходит с дорожки, если «сегодня» впереди не дальше поры
+    // (R; долгая клумба держит пору вдвое дольше), иначе проходит мимо — потеряна навсегда. Отрытую не
+    // остановить, не вернуть, не отрыть заново; зарытые лежат под слоем, идущие проходят поверх не трогая.
+    // Провал: потеряна хоть одна луковица, либо «сегодня» сошло с дорожки, а цветут не все.
+    // Цель: все клумбы цветут и «сегодня» сошло с дорожки. «Отменить» из карточки — не ход скелета:
+    // перебор по key сам исследует все ветви.
+
+    const levels = [
+      { id: 'вводный', intro: true, len: 12, R: 2, bulbs: [{ n: 'А', under: 3, bed: 5 }, { n: 'Б', under: 8, bed: 10 }] },
+      { id: 'кому-какая-дорога', len: 14, R: 2, bulbs: [{ n: 'А', under: 3, bed: 12 }, { n: 'Б', under: 4, bed: 9 }] },
+      { id: 'вернувшаяся-дорога', len: 16, R: 2, bulbs: [{ n: 'А', under: 2, bed: 8 }, { n: 'Б', under: 3, bed: 13 },
+        { n: 'В', under: 9, bed: 11 },
+        { n: 'Г', under: 13, bed: 14, deep: 3, long: true }] },   // Г — «глубина» (три слоя, дальняя дорога d=3)
+                                                                  // + «долгая клумба» (пора 4 вместо 2) — ворота уровня
+    ];
+
+    function init(level) {
+      return { level, today: 1, bulbs: level.bulbs.map(b => ({ n: b.n, under: b.under, bed: b.bed, long: !!b.long, st: 'под', pos: 0, depth: b.deep || 1 })) };
+    }
+    // выкопка на камне s возможна: камень строго позади «сегодня», под ним зарытая луковица, на камне никто не стоит
+    const digging = (S, s) => S.bulbs.find(b => b.st === 'под' && b.under === s && S.today > s && !S.bulbs.some(w => w.st === 'идёт' && w.pos === s));
+    const season = (lv, b) => (b.long ? 2 * lv.R : lv.R);
+
+    function legal(S) {
+      if (over(S)) return [];
+      const out = ['ждать'];
+      for (let s = 1; s <= S.level.len; s++) { const b = digging(S, s); if (b) out.push({ s, deep: b.depth > 1 }); }
+      return out;
+    }
+
+    // ход игрока и такт мира: нажим, затем «сегодня» шагает, отрытые шагают следом, свои клумбы проверяются на пору
+    function apply(S, m) {
+      const bulbs = S.bulbs.map(b => ({ ...b })), today = S.today + 1;
+      if (m !== 'ждать') { const b = bulbs.find(x => x.st === 'под' && x.under === m.s);
+        if (b) { if (b.depth > 1) b.depth -= 1; else { b.st = 'идёт'; b.pos = m.s; } } }
+      for (const b of bulbs) if (b.st === 'идёт') { b.pos += 1;
+        if (b.pos === b.bed) b.st = today - b.bed <= season(S.level, b) ? 'цв' : 'мимо'; }
+      return { ...S, today, bulbs };
+    }
+
+    const won = S => S.today > S.level.len && S.bulbs.every(b => b.st === 'цв');
+    const over = S => won(S) || S.today > S.level.len || S.bulbs.some(b => b.st === 'мимо');
+    const key = S => [S.today, ...S.bulbs.map(b => b.st === 'идёт' ? b.n + b.pos : b.st === 'под' ? b.n + 'x' + b.under + '.' + b.depth : b.n + b.st)].join('|');
+
+    const LEGEND = 'верх: в клетке [кто на камне][клумба камня] — ☀ сегодня, АБВГ идут, · пусто; клумба: а ждёт, ✿ цветёт, х луковица потеряна; земля: А зарыта, А² под двумя слоями, А³ под тремя (нажим снимает слой, последний поднимает); клумба Г долгая — держит пору вдвое дольше, на неё пускают дальней дорогой';
+    function render(S) {
+      const num = [], top = [], gro = [], SUP = { 2: '²', 3: '³' };
+      for (let i = 1; i <= S.level.len; i++) {
+        num.push(String(i).padStart(2));
+        const walk = S.bulbs.find(b => b.st === 'идёт' && b.pos === i);
+        const fb = S.bulbs.find(b => b.bed === i);
+        const mark = fb ? (fb.st === 'цв' ? '✿' : fb.st === 'мимо' ? 'х' : fb.n.toLowerCase()) : '·';
+        top.push((S.today === i ? '☀' : walk ? walk.n : '·') + mark);
+        const bur = S.bulbs.find(b => b.st === 'под' && b.under === i);
+        gro.push(bur ? bur.n + (SUP[bur.depth] || ' ') : '  ');
+      }
+      return ['камни ' + num.join(' '), 'верх  ' + top.join(' '), 'земля ' + gro.join(' ')].join('\n') + '\n' + LEGEND;
+    }
+
+    function score(S) { return S.bulbs.filter(b => b.st === 'цв').length; }   // «цветёт X из N» — мера из карточки
+
+    module.exports = {
+      levels, init, legal, apply, won, over, key, render, score,
+      moveName: m => (m === 'ждать' ? 'ждать' : (m.deep ? 'снять слой ' : 'копнуть ') + m.s),
+      PARAM: { name: 'пора R — за сколько камней клумба ещё принимает', get: lv => lv.R, set: (lv, v) => ({ ...lv, R: v }) },
+      ELEMENTS: [
+        { name: 'долгая клумба: пора клумбы Г вдвое дольше',                     // ворота: без неё Г (дорога 3) проходит мимо
+          strip: lv => ({ ...lv, bulbs: lv.bulbs.map(b => b.n === 'Г' ? { ...b, long: false } : b) }) },
+        { name: 'глубина: луковица Г под тремя слоями',
+          strip: lv => ({ ...lv, bulbs: lv.bulbs.filter(b => b.n !== 'Г') }) },
+      ],
+      PASS: 'ждать',
+    };
+    return module.exports; })();
+  // ===== Дополнительные уровни — дословно из mechanics/season-behind-today/levels.js =====
+  const EXTRA_LEVELS = (function () { const module = { exports: {} };
+    // Дополнительные уровни «Отрытой поры» (этап 6) — сверх трёх из skeleton.js; тот же вид данных, та же логика.
+    // Проверяет ведущий: node pipeline2/tools/skeleton_check.js season-behind-today --levels mechanics/season-behind-today/levels.js → levels.json.
+    // Числа уровней — в levels.json; в spec.md эти уровни перечислены идеями. По одной новой идее на уровень.
+    module.exports = [
+      // 4. «Одна дорога»: пора R = 1 — дорога одна, и выкопки встают в очередь. Отрыть можно только камень, который
+      //    «сегодня» только что прошло, а пока луковица не отцветёт, следующую не отрыть: её тень стоит ровно на
+      //    том единственном камне. Окно каждой выкопки — один ход.
+      { id: 'одна-дорога', len: 11, R: 1, bulbs: [{ n: 'А', under: 3, bed: 5 }, { n: 'Б', under: 5, bed: 7 }, { n: 'В', under: 8, bed: 11 }] },
+
+      // 5. «Три дороги»: пора R = 3 — луковицы идут кучкой, и тень каждой ложится на чужие камни: В не отрыть, пока
+      //    на её камне стоит тень А или Б, поэтому порядок всех выкопок решается до первого нажатия.
+      { id: 'три-дороги', len: 14, R: 3, bulbs: [{ n: 'А', under: 3, bed: 7 }, { n: 'Б', under: 4, bed: 8 }, { n: 'В', under: 7, bed: 12 }] },
+
+      // 6. «Два слоя»: слои съедают пору. У Б два слоя — два нажима подряд по её камню; тень А, отрытой дальней
+      //    дорогой, как раз застревает на камне Б во второй нажим, поэтому А пускают ближней дорогой и камень свободен.
+      { id: 'два-слоя', len: 13, R: 2, bulbs: [{ n: 'А', under: 3, bed: 4 }, { n: 'Б', under: 5, bed: 10, deep: 2 }, { n: 'В', under: 9, bed: 12 }] },
+
+      // 7. «Долгая клумба» — ворота. Тени А и Б держат камень В, пока сами не отцветут; В отрывается только дальней
+      //    дорогой (3–4 камня позади «сегодня») и зацветает лишь на вдвое долгой поре своей клумбы.
+      { id: 'долгая-клумба', len: 15, R: 2, bulbs: [{ n: 'А', under: 6, bed: 9 }, { n: 'Б', under: 7, bed: 10 }, { n: 'В', under: 8, bed: 12, long: true }] },
+
+      // 8. «Тень ушла»: В копают в паузу — идущая А сошла с её камня, а пора ещё открыта; окно шириной в один ход
+      //    без отцветания: не тянуть, тень вернётся на следующий камень только по дорожке вперёд.
+      { id: 'тень-ушла', len: 14, R: 2, bulbs: [{ n: 'А', under: 3, bed: 8 }, { n: 'Б', under: 5, bed: 7 }, { n: 'В', under: 10, bed: 13 }] },
+
+      // 9. «Последний такт»: клумба В — на самом последнем камне дорожки; её отрывают в самый последний ход,
+      //    и она цветёт в тот же такт, которым «сегодня» сходит с дорожки.
+      { id: 'последний-такт', len: 13, R: 2, bulbs: [{ n: 'А', under: 3, bed: 5 }, { n: 'Б', under: 6, bed: 9 }, { n: 'В', under: 12, bed: 13 }] },
+
+      // 10. «Три слоя»: три нажима подряд по одному камню — вся пора уходит на слои, поэтому глубокая Б успевает
+      //     только дорогой 3 при R = 3; А пропускают ближней дорогой, чтобы её тень сошла с камней Б к первому нажиму.
+      { id: 'три-слоя', len: 13, R: 3, bulbs: [{ n: 'А', under: 3, bed: 5 }, { n: 'Б', under: 6, bed: 10, deep: 3 }, { n: 'В', under: 9, bed: 12 }] },
+    ];
+    return module.exports; })();
+  // ===== par и планы — из skeleton.json и levels.json (skeleton_check 2) =====
+  const REPORT = [{"id": "вводный", "par": 12, "plan": ["ждать", "ждать", "ждать", "ждать", "копнуть 3", "ждать", "ждать", "ждать", "ждать", "копнуть 8", "ждать", "ждать"]}, {"id": "кому-какая-дорога", "par": 14, "plan": ["ждать", "ждать", "ждать", "копнуть 3", "ждать", "копнуть 4", "ждать", "ждать", "ждать", "ждать", "ждать", "ждать", "ждать", "ждать"]}, {"id": "вернувшаяся-дорога", "par": 16, "plan": ["ждать", "ждать", "копнуть 2", "ждать", "копнуть 3", "ждать", "ждать", "ждать", "ждать", "копнуть 9", "ждать", "ждать", "ждать", "снять слой 13", "снять слой 13", "копнуть 13"]}, {"id": "одна-дорога", "par": 11, "plan": ["ждать", "ждать", "ждать", "копнуть 3", "ждать", "копнуть 5", "ждать", "ждать", "копнуть 8", "ждать", "ждать"]}, {"id": "три-дороги", "par": 14, "plan": ["ждать", "ждать", "ждать", "ждать", "копнуть 3", "ждать", "копнуть 4", "ждать", "копнуть 7", "ждать", "ждать", "ждать", "ждать", "ждать"]}, {"id": "два-слоя", "par": 13, "plan": ["ждать", "ждать", "ждать", "ждать", "копнуть 3", "снять слой 5", "копнуть 5", "ждать", "ждать", "копнуть 9", "ждать", "ждать", "ждать"]}, {"id": "долгая-клумба", "par": 15, "plan": ["ждать", "ждать", "ждать", "ждать", "ждать", "ждать", "копнуть 6", "ждать", "копнуть 7", "ждать", "ждать", "копнуть 8", "ждать", "ждать", "ждать"]}, {"id": "тень-ушла", "par": 14, "plan": ["ждать", "ждать", "ждать", "ждать", "копнуть 3", "копнуть 5", "ждать", "ждать", "ждать", "ждать", "ждать", "копнуть 10", "ждать", "ждать"]}, {"id": "последний-такт", "par": 13, "plan": ["ждать", "ждать", "ждать", "ждать", "копнуть 3", "ждать", "ждать", "копнуть 6", "ждать", "ждать", "ждать", "ждать", "копнуть 12"]}, {"id": "три-слоя", "par": 13, "plan": ["ждать", "ждать", "ждать", "ждать", "ждать", "копнуть 3", "снять слой 6", "снять слой 6", "копнуть 6", "ждать", "копнуть 9", "ждать", "ждать"]}];
+  // ===== Лист спрайтов — дословно prototypes/season-behind-today/assets.svg =====
+  const ASSETS_SVG = "\u003c?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\u003csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"768\" height=\"512\" viewBox=\"0 0 768 512\" role=\"img\" aria-labelledby=\"atlas-title atlas-desc\">\n\u003ctitle id=\"atlas-title\">\u041e\u0442\u0440\u044b\u0442\u0430\u044f \u043f\u043e\u0440\u0430 \u2014 24 \u0441\u043f\u0440\u0430\u0439\u0442\u0430, \u044f\u0447\u0435\u0439\u043a\u0430 128 \u00d7 128\u003c/title>\n\u003cdesc id=\"atlas-desc\">\u0427\u0435\u0442\u044b\u0440\u0435 \u0440\u044f\u0434\u0430 \u043f\u043e \u0448\u0435\u0441\u0442\u044c \u044f\u0447\u0435\u0435\u043a. \u041f\u0440\u043e\u0437\u0440\u0430\u0447\u043d\u044b\u0439 \u0444\u043e\u043d. \u041a\u043e\u043e\u0440\u0434\u0438\u043d\u0430\u0442\u044b \u0438 \u043f\u0440\u0430\u0432\u0438\u043b\u0430 \u0441\u0431\u043e\u0440\u043a\u0438 \u0432\u043d\u0443\u0442\u0440\u0438 \u043a\u043e\u043c\u043c\u0435\u043d\u0442\u0430\u0440\u0438\u044f.\u003c/desc>\n\u003c!--\nATLAS: season-behind-today | 768 x 512 px | cell 128 x 128 px | origin top-left.\nNo padding. Bounds are [x,y,128,128]; centre [64,64] in each cell.\nCoordinate table: id | x | y | width | height | meaning\nsprite-stone | 0 | 0 | 128 | 128 | \u041a\u0430\u043c\u0435\u043d\u044c\nsprite-today | 128 | 0 | 128 | 128 | \u0421\u0435\u0433\u043e\u0434\u043d\u044f \u2014 \u0441\u043e\u043b\u043d\u0435\u0447\u043d\u044b\u0439 \u0437\u0430\u0439\u0447\u0438\u043a\nsprite-today-next | 256 | 0 | 128 | 128 | \u0421\u043b\u0435\u0434\u0443\u044e\u0449\u0438\u0439 \u043a\u0430\u043c\u0435\u043d\u044c \u0441\u0435\u0433\u043e\u0434\u043d\u044f\nsprite-bulb | 384 | 0 | 128 | 128 | \u0418\u0434\u0443\u0449\u0430\u044f \u043b\u0443\u043a\u043e\u0432\u0438\u0446\u0430; \u043c\u0435\u0442\u043a\u0430 \u043d\u0430\u043a\u043b\u0430\u0434\u044b\u0432\u0430\u0435\u0442\u0441\u044f \u043e\u0442\u0434\u0435\u043b\u044c\u043d\u043e\nsprite-soil-1 | 512 | 0 | 128 | 128 | \u041e\u0434\u0438\u043d \u0441\u043b\u043e\u0439, \u043f\u0440\u043e\u0437\u0440\u0430\u0447\u043d\u044b\u0439 \u0440\u0430\u0437\u0440\u0435\u0437 \u043d\u0430\u0434 \u043b\u0443\u043a\u043e\u0432\u0438\u0446\u0435\u0439\nsprite-soil-2 | 640 | 0 | 128 | 128 | \u0414\u0432\u0430 \u0441\u043b\u043e\u044f, \u0434\u0432\u0430 \u0432\u0438\u0434\u0438\u043c\u044b\u0445 \u0441\u0440\u0435\u0437\u0430\nsprite-soil-3 | 0 | 128 | 128 | 128 | \u0422\u0440\u0438 \u0441\u043b\u043e\u044f, \u0442\u0440\u0438 \u0432\u0438\u0434\u0438\u043c\u044b\u0445 \u0441\u0440\u0435\u0437\u0430\nsprite-dig-ready | 128 | 128 | 128 | 128 | \u0412\u044b\u043a\u043e\u043f\u043a\u0430 \u0434\u043e\u0441\u0442\u0443\u043f\u043d\u0430\nsprite-walking-shadow | 256 | 128 | 128 | 128 | \u0417\u0430\u043d\u044f\u0442\u043e \u0438\u0434\u0443\u0449\u0435\u0439: \u0432\u044b\u043a\u043e\u043f\u043a\u0438 \u043d\u0435\u0442\nsprite-bed-wait | 384 | 128 | 128 | 128 | \u0416\u0434\u0443\u0449\u0430\u044f \u043a\u043b\u0443\u043c\u0431\u0430; \u043c\u0435\u0442\u043a\u0430 \u043e\u0442\u0434\u0435\u043b\u044c\u043d\u044b\u043c \u0441\u043b\u043e\u0435\u043c\nsprite-bed-long | 512 | 128 | 128 | 128 | \u0414\u043e\u043b\u0433\u0430\u044f \u043a\u043b\u0443\u043c\u0431\u0430, \u0432\u044b\u0442\u044f\u043d\u0443\u0442\u0430\u044f \u0433\u0440\u044f\u0434\u043a\u0430\nsprite-flower | 640 | 128 | 128 | 128 | \u0426\u0432\u0435\u0442\u0435\u043d\u0438\u0435; \u043f\u043e\u0432\u0435\u0440\u0445 \u0436\u0434\u0443\u0449\u0435\u0439 \u043a\u043b\u0443\u043c\u0431\u044b\nsprite-bed-missed | 0 | 256 | 128 | 128 | \u041f\u043e\u0442\u0435\u0440\u044f\u043d\u043d\u0430\u044f \u043a\u043b\u0443\u043c\u0431\u0430\nsprite-season-last | 128 | 256 | 128 | 128 | \u041f\u043e\u0441\u043b\u0435\u0434\u043d\u0438\u0439 \u0442\u0430\u043a\u0442 \u043f\u043e\u0440\u044b: \u043a\u043e\u043d\u0442\u0443\u0440 \u0438 \u043f\u0435\u0441\u043e\u0447\u043d\u044b\u0435 \u0447\u0430\u0441\u044b\nsprite-step-arrow | 256 | 256 | 128 | 128 | \u0421\u043b\u0435\u0434\u0443\u044e\u0449\u0438\u0439 \u0448\u0430\u0433 \u043b\u0443\u043a\u043e\u0432\u0438\u0446\u044b; \u043f\u043e\u0432\u043e\u0440\u043e\u0442 \u0437\u0430\u0434\u0430\u0451\u0442 \u0441\u0431\u043e\u0440\u0449\u0438\u043a\nsprite-tap | 384 | 256 | 128 | 128 | \u041c\u0435\u0441\u0442\u043e \u0441\u043b\u0435\u0434\u0443\u044e\u0449\u0435\u0433\u043e \u043d\u0430\u0436\u0430\u0442\u0438\u044f\nsprite-mark-a | 512 | 256 | 128 | 128 | \u041c\u0435\u0442\u043a\u0430 \u0410: \u0440\u043e\u043c\u0431\nsprite-mark-b | 640 | 256 | 128 | 128 | \u041c\u0435\u0442\u043a\u0430 \u0411: \u043a\u043e\u043b\u044c\u0446\u043e\nsprite-mark-c | 0 | 384 | 128 | 128 | \u041c\u0435\u0442\u043a\u0430 \u0412: \u0434\u0432\u0435 \u043f\u0430\u0440\u0430\u043b\u043b\u0435\u043b\u044c\u043d\u044b\u0435 \u043b\u0438\u043d\u0438\u0438\nsprite-mark-d | 128 | 384 | 128 | 128 | \u041c\u0435\u0442\u043a\u0430 \u0413: \u0442\u0440\u0438\u043b\u0438\u0441\u0442\u043d\u0438\u043a\nsprite-undo | 256 | 384 | 128 | 128 | \u041e\u0442\u043c\u0435\u043d\u0438\u0442\u044c; \u043f\u043e\u0434\u043f\u0438\u0441\u044c \u0441\u043b\u043e\u0432\u0430\u043c\u0438 \u043e\u0431\u044f\u0437\u0430\u0442\u0435\u043b\u044c\u043d\u0430\nsprite-restart | 384 | 384 | 128 | 128 | \u0417\u0430\u043d\u043e\u0432\u043e; \u043f\u043e\u0434\u043f\u0438\u0441\u044c \u0441\u043b\u043e\u0432\u0430\u043c\u0438 \u043e\u0431\u044f\u0437\u0430\u0442\u0435\u043b\u044c\u043d\u0430\nsprite-bed-closed | 512 | 384 | 128 | 128 | \u041f\u043e\u0440\u0430 \u0443\u0448\u043b\u0430; \u0435\u0449\u0451 \u043d\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 \u043c\u0438\u043c\u043e\nsprite-exit | 640 | 384 | 128 | 128 | \u0421\u0445\u043e\u0434 \u0441 \u0434\u043e\u0440\u043e\u0436\u043a\u0438\n\nCOLOR CONTRACT: #d29a43 and its pale tint #f4e5c8 mean ONLY today / today's next stone.\nNever use amber for legal digging, danger, flowers, success, taps, or decoration.\nDigging: green corner outline. Blocked: hatched shadow. Last season: graphite broken\noutline and hourglass. Spent season: grey hatch; missed bulb: wilt and cross.\nIdentity: matching geometric mark on bulb and bed, independent of colour.\nLAYER ORDER: stone; shadow (if walking); bulb or today; identity mark.\nBuried cutaway: small bulb then soil-N at same origin; identity remains unobscured\nbelow soil. This is an informational cutaway, not an already excavated bulb.\nBed: bed-wait or bed-long; matching mark; flower overlay after bloom.\nSeason ticks are drawn by the renderer: 2 for ordinary, 4 for long; decrease as\ntoday passes the bed. bed-closed is not bed-missed: failure is checked on arrival.\nControls: undo + label \u041e\u0442\u043c\u0435\u043d\u0438\u0442\u044c, restart + label \u0417\u0430\u043d\u043e\u0432\u043e. No wait button.\nExport a symbol by its id or crop its documented 128 x 128 region; no grid or text\nis painted into the transparent sheet. The fixed rows and columns form the grid.\n-->\n\u003cdefs>\u003csymbol id=\"sprite-stone\" viewBox=\"0 0 128 128\">\u003ctitle>\u041a\u0430\u043c\u0435\u043d\u044c\u003c/title>\u003cellipse cx=\"64\" cy=\"91\" rx=\"48\" ry=\"14\" fill=\"#354942\" opacity=\".09\"/>\u003cpath d=\"M22 52Q29 35 58 37L96 43Q115 51 111 73L105 89Q97 101 67 101L30 94Q14 86 17 70Z\" fill=\"#e5ebe1\" stroke=\"#96a696\" stroke-width=\"3\"/>\u003cpath d=\"M28 58Q56 46 94 54M34 87L46 90\" fill=\"none\" stroke=\"#f6f7f0\" stroke-width=\"4\" stroke-linecap=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-today\" viewBox=\"0 0 128 128\">\u003ctitle>\u0421\u0435\u0433\u043e\u0434\u043d\u044f \u2014 \u0441\u043e\u043b\u043d\u0435\u0447\u043d\u044b\u0439 \u0437\u0430\u0439\u0447\u0438\u043a\u003c/title>\u003cellipse cx=\"64\" cy=\"91\" rx=\"38\" ry=\"13\" fill=\"#d29a43\" opacity=\".18\"/>\u003ccircle cx=\"64\" cy=\"66\" r=\"44\" fill=\"#d29a43\" opacity=\".12\"/>\u003cpath d=\"M46 49Q26 10 37 9Q50 9 58 44M64 43Q68 5 79 9Q88 13 77 49\" fill=\"#f4e5c8\" stroke=\"#d29a43\" stroke-width=\"4\" stroke-linejoin=\"round\"/>\u003cpath d=\"M38 64Q39 43 62 43Q84 43 89 65Q106 67 101 82Q93 101 61 98Q31 97 29 81Q24 67 38 64Z\" fill=\"#f4e5c8\" stroke=\"#d29a43\" stroke-width=\"4\"/>\u003cpath d=\"M44 77Q41 65 47 57\" fill=\"none\" stroke=\"#d29a43\" stroke-width=\"3\" stroke-linecap=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-today-next\" viewBox=\"0 0 128 128\">\u003ctitle>\u0421\u043b\u0435\u0434\u0443\u044e\u0449\u0438\u0439 \u043a\u0430\u043c\u0435\u043d\u044c \u0441\u0435\u0433\u043e\u0434\u043d\u044f\u003c/title>\u003cellipse cx=\"64\" cy=\"72\" rx=\"46\" ry=\"31\" fill=\"none\" stroke=\"#d29a43\" stroke-width=\"3\" stroke-dasharray=\"5 7\"/>\u003cpath d=\"M56 63L67 72L56 81M71 63L82 72L71 81\" fill=\"none\" stroke=\"#d29a43\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-bulb\" viewBox=\"0 0 128 128\">\u003ctitle>\u0418\u0434\u0443\u0449\u0430\u044f \u043b\u0443\u043a\u043e\u0432\u0438\u0446\u0430; \u043c\u0435\u0442\u043a\u0430 \u043d\u0430\u043a\u043b\u0430\u0434\u044b\u0432\u0430\u0435\u0442\u0441\u044f \u043e\u0442\u0434\u0435\u043b\u044c\u043d\u043e\u003c/title>\u003cellipse cx=\"64\" cy=\"104\" rx=\"29\" ry=\"8\" fill=\"#354942\" opacity=\".14\"/>\u003cpath d=\"M63 38Q56 14 39 16Q40 34 63 42Q69 17 88 18Q86 36 66 43\" fill=\"#76917d\" stroke=\"#526e5c\" stroke-width=\"2.5\"/>\u003cpath d=\"M61 39Q51 54 42 65Q22 93 46 102Q63 110 83 102Q106 91 86 66Q75 52 68 39Z\" fill=\"#e3dfd1\" stroke=\"#68796d\" stroke-width=\"3\"/>\u003cpath d=\"M60 48Q44 78 53 98M69 49Q83 78 75 98M55 107L51 114M66 108L66 116M76 105L81 112\" fill=\"none\" stroke=\"#96a08d\" stroke-width=\"2.5\" stroke-linecap=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-soil-1\" viewBox=\"0 0 128 128\">\u003ctitle>\u041e\u0434\u0438\u043d \u0441\u043b\u043e\u0439, \u043f\u0440\u043e\u0437\u0440\u0430\u0447\u043d\u044b\u0439 \u0440\u0430\u0437\u0440\u0435\u0437 \u043d\u0430\u0434 \u043b\u0443\u043a\u043e\u0432\u0438\u0446\u0435\u0439\u003c/title>\u003cpath d=\"M20 62Q38 46 61 53Q83 48 108 66L108 81Q85 66 61 70Q36 64 20 76Z\" fill=\"#b8b9a5\" fill-opacity=\".82\" stroke=\"#879580\" stroke-width=\"2.5\"/>\u003cpath d=\"M26 66L38 65M78 62L91 65\" stroke=\"#e5e8db\" stroke-width=\"3\" stroke-linecap=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-soil-2\" viewBox=\"0 0 128 128\">\u003ctitle>\u0414\u0432\u0430 \u0441\u043b\u043e\u044f, \u0434\u0432\u0430 \u0432\u0438\u0434\u0438\u043c\u044b\u0445 \u0441\u0440\u0435\u0437\u0430\u003c/title>\u003cpath d=\"M20 67Q40 48 63 57Q88 48 108 69L108 86Q86 68 61 74Q37 65 20 80Z\" fill=\"#b8b9a5\" fill-opacity=\".8\" stroke=\"#879580\" stroke-width=\"2.5\"/>\u003cpath d=\"M21 46Q45 30 64 38Q86 29 107 48L108 64Q84 47 62 55Q39 47 20 61Z\" fill=\"#cbd0ba\" fill-opacity=\".85\" stroke=\"#879580\" stroke-width=\"2.5\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-soil-3\" viewBox=\"0 0 128 128\">\u003ctitle>\u0422\u0440\u0438 \u0441\u043b\u043e\u044f, \u0442\u0440\u0438 \u0432\u0438\u0434\u0438\u043c\u044b\u0445 \u0441\u0440\u0435\u0437\u0430\u003c/title>\u003cpath d=\"M20 76Q40 60 63 67Q88 59 108 78L108 94Q86 79 61 85Q37 76 20 90Z\" fill=\"#b8b9a5\" fill-opacity=\".8\" stroke=\"#879580\" stroke-width=\"2.5\"/>\u003cpath d=\"M20 51Q42 36 64 43Q87 34 108 54L108 71Q85 54 62 61Q37 53 20 67Z\" fill=\"#c4c9b2\" fill-opacity=\".85\" stroke=\"#879580\" stroke-width=\"2.5\"/>\u003cpath d=\"M21 28Q44 13 64 21Q87 13 107 32L108 47Q84 31 62 38Q39 30 20 43Z\" fill=\"#d2d6c2\" fill-opacity=\".9\" stroke=\"#879580\" stroke-width=\"2.5\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-dig-ready\" viewBox=\"0 0 128 128\">\u003ctitle>\u0412\u044b\u043a\u043e\u043f\u043a\u0430 \u0434\u043e\u0441\u0442\u0443\u043f\u043d\u0430\u003c/title>\u003cpath d=\"M15 48L15 31L32 31M96 31L113 31L113 48M113 87L113 104L96 104M32 104L15 104L15 87\" fill=\"none\" stroke=\"#457368\" stroke-width=\"4\" stroke-linecap=\"round\"/>\u003cpath d=\"M55 103L64 112L73 103\" fill=\"none\" stroke=\"#457368\" stroke-width=\"3\" stroke-linecap=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-walking-shadow\" viewBox=\"0 0 128 128\">\u003ctitle>\u0417\u0430\u043d\u044f\u0442\u043e \u0438\u0434\u0443\u0449\u0435\u0439: \u0432\u044b\u043a\u043e\u043f\u043a\u0438 \u043d\u0435\u0442\u003c/title>\u003cellipse cx=\"64\" cy=\"74\" rx=\"48\" ry=\"30\" fill=\"#354942\" opacity=\".19\"/>\u003cpath d=\"M24 76L49 51M36 92L77 51M61 98L99 60M88 94L108 74\" stroke=\"#354942\" stroke-width=\"3\" opacity=\".32\" stroke-linecap=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-bed-wait\" viewBox=\"0 0 128 128\">\u003ctitle>\u0416\u0434\u0443\u0449\u0430\u044f \u043a\u043b\u0443\u043c\u0431\u0430; \u043c\u0435\u0442\u043a\u0430 \u043e\u0442\u0434\u0435\u043b\u044c\u043d\u044b\u043c \u0441\u043b\u043e\u0435\u043c\u003c/title>\u003cpath d=\"M19 60Q64 38 109 60L109 87Q64 109 19 87Z\" fill=\"#d5decd\" stroke=\"#6e8773\" stroke-width=\"3\"/>\u003cellipse cx=\"64\" cy=\"62\" rx=\"45\" ry=\"19\" fill=\"#edf0e4\" stroke=\"#6e8773\" stroke-width=\"3\"/>\u003cpath d=\"M64 66L64 39M63 52Q41 51 43 39Q59 36 64 50M65 45Q66 29 83 31Q85 46 65 49\" fill=\"#91a38a\" stroke=\"#6e8773\" stroke-width=\"2\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-bed-long\" viewBox=\"0 0 128 128\">\u003ctitle>\u0414\u043e\u043b\u0433\u0430\u044f \u043a\u043b\u0443\u043c\u0431\u0430, \u0432\u044b\u0442\u044f\u043d\u0443\u0442\u0430\u044f \u0433\u0440\u044f\u0434\u043a\u0430\u003c/title>\u003cpath d=\"M7 57Q64 32 121 57L121 87Q64 112 7 87Z\" fill=\"#d5decd\" stroke=\"#6e8773\" stroke-width=\"3\"/>\u003cellipse cx=\"64\" cy=\"57\" rx=\"57\" ry=\"20\" fill=\"#edf0e4\" stroke=\"#6e8773\" stroke-width=\"3\"/>\u003cpath d=\"M26 85L26 96M49 91L49 101M78 91L78 101M102 85L102 96M64 62L64 37M64 48Q46 46 46 34Q62 33 64 45M65 42Q70 26 84 30Q84 43 65 47\" fill=\"#91a38a\" stroke=\"#6e8773\" stroke-width=\"2.5\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-flower\" viewBox=\"0 0 128 128\">\u003ctitle>\u0426\u0432\u0435\u0442\u0435\u043d\u0438\u0435; \u043f\u043e\u0432\u0435\u0440\u0445 \u0436\u0434\u0443\u0449\u0435\u0439 \u043a\u043b\u0443\u043c\u0431\u044b\u003c/title>\u003cpath d=\"M64 94L64 46M63 82Q34 84 35 64Q55 63 63 77M65 70Q74 50 94 54Q90 76 65 79\" fill=\"#76917d\" stroke=\"#526e5c\" stroke-width=\"3\"/>\u003cpath d=\"M64 44C39 47 30 23 46 20C43 1 68 2 71 20C88 5 106 24 88 35C105 51 82 66 73 49C63 67 43 58 48 45Z\" fill=\"#e8e5f0\" stroke=\"#77718e\" stroke-width=\"3\"/>\u003ccircle cx=\"68\" cy=\"34\" r=\"8\" fill=\"#b3b4c6\" stroke=\"#77718e\" stroke-width=\"2\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-bed-missed\" viewBox=\"0 0 128 128\">\u003ctitle>\u041f\u043e\u0442\u0435\u0440\u044f\u043d\u043d\u0430\u044f \u043a\u043b\u0443\u043c\u0431\u0430\u003c/title>\u003cpath d=\"M19 60Q64 38 109 60L109 87Q64 109 19 87Z\" fill=\"#dce1d9\" stroke=\"#8a958e\" stroke-width=\"3\"/>\u003cellipse cx=\"64\" cy=\"62\" rx=\"45\" ry=\"19\" fill=\"#eef0ea\" stroke=\"#8a958e\" stroke-width=\"3\"/>\u003cpath d=\"M63 65L63 42Q63 27 78 34L83 44M48 66L78 89M78 66L48 89\" fill=\"none\" stroke=\"#7d837e\" stroke-width=\"4\" stroke-linecap=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-season-last\" viewBox=\"0 0 128 128\">\u003ctitle>\u041f\u043e\u0441\u043b\u0435\u0434\u043d\u0438\u0439 \u0442\u0430\u043a\u0442 \u043f\u043e\u0440\u044b: \u043a\u043e\u043d\u0442\u0443\u0440 \u0438 \u043f\u0435\u0441\u043e\u0447\u043d\u044b\u0435 \u0447\u0430\u0441\u044b\u003c/title>\u003cpath d=\"M12 41L12 21L32 21M96 21L116 21L116 41M116 87L116 107L96 107M32 107L12 107L12 87\" fill=\"none\" stroke=\"#354942\" stroke-width=\"4\" stroke-dasharray=\"5 4\"/>\u003cpath d=\"M94 41L113 41L98 63L113 83L94 83L109 63Z\" fill=\"#f6f7f0\" stroke=\"#354942\" stroke-width=\"2.5\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-step-arrow\" viewBox=\"0 0 128 128\">\u003ctitle>\u0421\u043b\u0435\u0434\u0443\u044e\u0449\u0438\u0439 \u0448\u0430\u0433 \u043b\u0443\u043a\u043e\u0432\u0438\u0446\u044b; \u043f\u043e\u0432\u043e\u0440\u043e\u0442 \u0437\u0430\u0434\u0430\u0451\u0442 \u0441\u0431\u043e\u0440\u0449\u0438\u043a\u003c/title>\u003cpath d=\"M25 64L99 64M82 47L99 64L82 81\" fill=\"none\" stroke=\"#66796f\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-dasharray=\"5 5\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-tap\" viewBox=\"0 0 128 128\">\u003ctitle>\u041c\u0435\u0441\u0442\u043e \u0441\u043b\u0435\u0434\u0443\u044e\u0449\u0435\u0433\u043e \u043d\u0430\u0436\u0430\u0442\u0438\u044f\u003c/title>\u003ccircle cx=\"64\" cy=\"64\" r=\"24\" fill=\"#f6f7f0\" fill-opacity=\".7\" stroke=\"#354942\" stroke-width=\"3\"/>\u003ccircle cx=\"64\" cy=\"64\" r=\"8\" fill=\"#354942\"/>\u003cpath d=\"M64 18L64 29M64 99L64 110M18 64L29 64M99 64L110 64\" stroke=\"#354942\" stroke-width=\"3\" stroke-linecap=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-mark-a\" viewBox=\"0 0 128 128\">\u003ctitle>\u041c\u0435\u0442\u043a\u0430 \u0410: \u0440\u043e\u043c\u0431\u003c/title>\u003cpath d=\"M64 25L102 64L64 103L26 64Z\" fill=\"#f6f7f0\" stroke=\"#526e5c\" stroke-width=\"8\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-mark-b\" viewBox=\"0 0 128 128\">\u003ctitle>\u041c\u0435\u0442\u043a\u0430 \u0411: \u043a\u043e\u043b\u044c\u0446\u043e\u003c/title>\u003ccircle cx=\"64\" cy=\"64\" r=\"36\" fill=\"#f6f7f0\" stroke=\"#77718e\" stroke-width=\"9\"/>\u003ccircle cx=\"64\" cy=\"64\" r=\"13\" fill=\"#77718e\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-mark-c\" viewBox=\"0 0 128 128\">\u003ctitle>\u041c\u0435\u0442\u043a\u0430 \u0412: \u0434\u0432\u0435 \u043f\u0430\u0440\u0430\u043b\u043b\u0435\u043b\u044c\u043d\u044b\u0435 \u043b\u0438\u043d\u0438\u0438\u003c/title>\u003crect x=\"26\" y=\"24\" width=\"76\" height=\"80\" rx=\"16\" fill=\"#f6f7f0\"/>\u003cpath d=\"M47 34L47 94M81 34L81 94\" stroke=\"#526e5c\" stroke-width=\"11\" stroke-linecap=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-mark-d\" viewBox=\"0 0 128 128\">\u003ctitle>\u041c\u0435\u0442\u043a\u0430 \u0413: \u0442\u0440\u0438\u043b\u0438\u0441\u0442\u043d\u0438\u043a\u003c/title>\u003cpath d=\"M64 64C24 64 23 23 47 25Q65 22 64 64C64 22 105 20 104 47Q104 66 64 64C104 65 96 107 72 101Q55 98 64 64Z\" fill=\"#e8e5f0\" stroke=\"#77718e\" stroke-width=\"5\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-undo\" viewBox=\"0 0 128 128\">\u003ctitle>\u041e\u0442\u043c\u0435\u043d\u0438\u0442\u044c; \u043f\u043e\u0434\u043f\u0438\u0441\u044c \u0441\u043b\u043e\u0432\u0430\u043c\u0438 \u043e\u0431\u044f\u0437\u0430\u0442\u0435\u043b\u044c\u043d\u0430\u003c/title>\u003cpath d=\"M38 40L16 62L38 84M18 62L75 62Q108 62 108 89Q108 109 81 109\" fill=\"none\" stroke=\"#354942\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-restart\" viewBox=\"0 0 128 128\">\u003ctitle>\u0417\u0430\u043d\u043e\u0432\u043e; \u043f\u043e\u0434\u043f\u0438\u0441\u044c \u0441\u043b\u043e\u0432\u0430\u043c\u0438 \u043e\u0431\u044f\u0437\u0430\u0442\u0435\u043b\u044c\u043d\u0430\u003c/title>\u003cpath d=\"M96 43A43 43 0 1 0 105 77M96 17L96 43L70 43\" fill=\"none\" stroke=\"#354942\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-bed-closed\" viewBox=\"0 0 128 128\">\u003ctitle>\u041f\u043e\u0440\u0430 \u0443\u0448\u043b\u0430; \u0435\u0449\u0451 \u043d\u0435 \u0441\u043e\u0431\u044b\u0442\u0438\u0435 \u043c\u0438\u043c\u043e\u003c/title>\u003cpath d=\"M19 60Q64 38 109 60L109 87Q64 109 19 87Z\" fill=\"#e1e5dc\" stroke=\"#8a958e\" stroke-width=\"3\"/>\u003cellipse cx=\"64\" cy=\"62\" rx=\"45\" ry=\"19\" fill=\"#eef0ea\" stroke=\"#8a958e\" stroke-width=\"3\"/>\u003cpath d=\"M29 58L48 49M31 73L79 49M51 78L99 54M81 77L102 66\" stroke=\"#9ca69d\" stroke-width=\"3\"/>\u003cpath d=\"M45 91L84 91\" stroke=\"#7d837e\" stroke-width=\"3\"/>\u003c/symbol>\n\u003csymbol id=\"sprite-exit\" viewBox=\"0 0 128 128\">\u003ctitle>\u0421\u0445\u043e\u0434 \u0441 \u0434\u043e\u0440\u043e\u0436\u043a\u0438\u003c/title>\u003cpath d=\"M29 103L29 29Q64 7 99 29L99 103M20 103L108 103M45 65L82 65M68 51L82 65L68 79\" fill=\"none\" stroke=\"#8a9b8a\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\u003c/symbol>\u003c/defs>\n\u003cuse href=\"#sprite-stone\" x=\"0\" y=\"0\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-today\" x=\"128\" y=\"0\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-today-next\" x=\"256\" y=\"0\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-bulb\" x=\"384\" y=\"0\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-soil-1\" x=\"512\" y=\"0\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-soil-2\" x=\"640\" y=\"0\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-soil-3\" x=\"0\" y=\"128\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-dig-ready\" x=\"128\" y=\"128\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-walking-shadow\" x=\"256\" y=\"128\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-bed-wait\" x=\"384\" y=\"128\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-bed-long\" x=\"512\" y=\"128\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-flower\" x=\"640\" y=\"128\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-bed-missed\" x=\"0\" y=\"256\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-season-last\" x=\"128\" y=\"256\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-step-arrow\" x=\"256\" y=\"256\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-tap\" x=\"384\" y=\"256\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-mark-a\" x=\"512\" y=\"256\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-mark-b\" x=\"640\" y=\"256\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-mark-c\" x=\"0\" y=\"384\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-mark-d\" x=\"128\" y=\"384\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-undo\" x=\"256\" y=\"384\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-restart\" x=\"384\" y=\"384\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-bed-closed\" x=\"512\" y=\"384\" width=\"128\" height=\"128\" />\n\u003cuse href=\"#sprite-exit\" x=\"640\" y=\"384\" width=\"128\" height=\"128\" />\n\u003c/svg>\n";
+
+  // ===== Партия, журнал плейтеста и хук window.SEASON_BEHIND_TODAY — без экрана =====
+  const ALL = SK.levels.concat(EXTRA_LEVELS);
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const title = lv => lv.id.split('-').map(cap).join(' ');
+  const now = () => Date.now();
+  const stones = n => (n % 10 === 1 && n % 100 !== 11) ? n + ' камень' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? n + ' камня' : n + ' камней';
+  const seasonOf = (lv, b) => (b.long ? 2 * lv.R : lv.R);
+
+  // журнал плейтеста — по уровню: время до первой победы, ходы, отмены (после чего), рестарты, провалы (кто прошёл мимо и на сколько камней не хватило поры), подсказки
+  const G = { level: 1, cur: SK.init(ALL[0]), history: [], view: null, on: null, modal: false, ALL,
+    log: ALL.map((lv, i) => ({ n: i + 1, id: lv.id, loaded: false, moves: 0, movesAtWin: null, undos: 0, undoAfterFail: 0, undoPlain: 0, undoAfterWin: 0,
+      restarts: 0, fails: [], hints: 0, won: false, winMs: null, accumMs: 0, sinceMs: null, seq: [] })) };
+  // время уровня идёт, только пока страница видима и журнал не открыт
+  const active = () => (typeof document === 'undefined' || !document.hidden) && !G.modal;
+  const elapsed = r => r.accumMs + (r.sinceMs != null ? now() - r.sinceMs : 0);
+  const pause = r => { if (r.sinceMs != null) { r.accumMs += now() - r.sinceMs; r.sinceMs = null; } };
+  const resume = r => { if (r.sinceMs == null && active()) r.sinceMs = now(); };
+  G.pause = pause; G.resume = resume;
+  const emit = prev => { if (G.on) G.on(prev); };
+
+  const clone = S => JSON.parse(JSON.stringify(S));
+  // состояние скелета + t (число ходов в уровне: 0 после load/restart, отмена уменьшает на 1), won (победа настала), lost (провал настала: «мимо» или «сегодня» сошло, а цветут не все)
+  const state = () => Object.assign(clone(G.cur), { t: G.history.length, won: SK.won(G.cur), lost: !SK.won(G.cur) && SK.over(G.cur) });
+  // чем кончился ход: «мимо» — какая луковица и на сколько камней не хватило поры; «сошло» — «сегодня» ушло с дорожки, а кто не цветёт
+  function failInfo(S) {
+    const miss = S.bulbs.filter(b => b.st === 'мимо');
+    if (miss.length) return { kind: 'мимо', bulbs: miss.map(b => ({ n: b.n, short: (S.today - b.bed) - seasonOf(S.level, b) })) };
+    if (S.today > S.level.len && !SK.won(S)) return { kind: 'сошло', bulbs: S.bulbs.filter(b => b.st !== 'цв').map(b => ({ n: b.n })) };
+    return null;
+  }
+  function failText(f) {
+    if (f.kind === 'мимо') return f.bulbs.map(b => b.n + ' прошла мимо, поры не хватило на ' + stones(b.short)).join(', ');
+    return '«сегодня» сошло с дорожки, а цветут не все: ' + f.bulbs.map(b => b.n).join(', ');
+  }
+
+  function journalText() {
+    const secs = ms => { const s = Math.round(ms / 1000); return s < 60 ? s + ' с' : Math.floor(s / 60) + ' мин ' + String(s % 60).padStart(2, '0') + ' с'; };
+    const L = ['Отрытая пора — журнал плейтеста, ' + new Date().toLocaleString('ru-RU')];
+    G.log.forEach((r, i) => {
+      if (!r.loaded) { L.push('Уровень ' + r.n + ' «' + title(G.ALL[i]) + '»: не начат'); return; }
+      const head = r.won ? 'первая победа за ' + secs(r.winMs) + ' · ходов до победы ' + r.movesAtWin : 'победы нет · на уровне ' + secs(elapsed(r));
+      const fails = r.fails.map(f => 'ход ' + f.t + ': ' + f.text).join('; ');
+      L.push('Уровень ' + r.n + ' «' + title(G.ALL[i]) + '»' + (G.ALL[i].intro ? ' (вводный)' : '') + ': ' + head +
+        ' · ходы ' + r.moves + ' · отмены ' + r.undos + ' (после провала ' + r.undoAfterFail + ', обычных ' + r.undoPlain + (r.undoAfterWin ? ', после победы ' + r.undoAfterWin : '') + ')' +
+        ' · рестарты ' + r.restarts + ' · провалы ' + r.fails.length + (fails ? ' (' + fails + ')' : '') +
+        ' · подсказки ' + r.hints + ' (в прототипе подсказок нет)');
+      if (r.seq.length) L.push('  ходы: ' + r.seq.join(' '));
+    });
+    L.push('Пометки: ✓ победа; × луковица прошла мимо; ∎ «сегодня» сошло, а цветут не все; ⟲ отмена (номер — какой ход отмотан); ⟳ заново; «копнуть N» — выкопка на камне N, «снять слой N» — верхний слой глубокой луковицы');
+    return L.join('\n');
+  }
+
+  const H = {
+    load(n) {
+      n = Math.max(1, Math.min(ALL.length, Math.floor(Number(n)) || 1));
+      const old = G.log[G.level - 1]; if (old.loaded) pause(old);
+      G.level = n; G.cur = SK.init(ALL[n - 1]); G.history = [];
+      const r = G.log[n - 1]; r.loaded = true; resume(r);
+      emit(null); return state();
+    },
+    state,
+    // допустимые ходы — как в скелете: 'ждать' или {s, deep}; в оконченном положении (победа, «мимо», «сегодня» сошло) ходов нет
+    legal: () => SK.over(G.cur) ? [] : SK.legal(G.cur).map(m => (typeof m === 'string' ? m : { ...m })),
+    // ход игрока и такт мира; неверный ход или оконченное положение → null, положение не меняется
+    step(move) {
+      const S = G.cur;
+      if (SK.over(S)) return null;
+      const ms = SK.legal(S);
+      let m = null;
+      if (move === 'ждать') m = ms.includes('ждать') ? 'ждать' : null;
+      else if (move && typeof move === 'object' && typeof move.s === 'number') { const d = ms.find(x => typeof x !== 'string' && x.s === move.s); if (d) m = { ...d }; }
+      if (!m) return null;
+      G.history.push(S); G.cur = SK.apply(S, m);
+      const N = G.cur, r = G.log[G.level - 1], w = SK.won(N), f = failInfo(N);
+      r.moves++; if (r.seq.length < 600) r.seq.push(SK.moveName(m) + (w ? '✓' : f ? (f.kind === 'мимо' ? '×' : '∎') : ''));
+      if (f) r.fails.push({ t: G.history.length, kind: f.kind, bulbs: f.bulbs.map(b => ({ ...b })), text: failText(f) });
+      if (w && !r.won) { r.won = true; r.winMs = elapsed(r); r.movesAtWin = r.moves; }
+      emit(S); return state();
+    },
+    // отмена на один ход; отматывать нечего → null
+    undo() {
+      if (!G.history.length) return null;
+      const r = G.log[G.level - 1], cur = G.cur;
+      if (!SK.won(cur) && SK.over(cur)) r.undoAfterFail++; else if (SK.won(cur)) r.undoAfterWin++; else r.undoPlain++;
+      r.undos++; if (r.seq.length < 600) r.seq.push('⟲' + G.history.length);
+      G.cur = G.history.pop();
+      emit(null); return state();
+    },
+    restart() {
+      const r = G.log[G.level - 1];
+      if (G.history.length) { r.restarts++; if (r.seq.length < 600) r.seq.push('⟳'); }
+      G.cur = SK.init(ALL[G.level - 1]); G.history = [];
+      emit(null); return state();
+    },
+    // только для тестов, на игру не влияют
+    names: () => H.legal().map(m => ({ move: m, name: SK.moveName(m) })),
+    cellXY(m) { return G.view ? G.view.cellXY(m) : null; },
+    btnXY(label) { return G.view ? G.view.btnXY(label) : null; },
+    plan: () => REPORT[G.level - 1].plan.slice(),
+    journal: journalText,
+  };
+  window.SEASON_BEHIND_TODAY = H;
+  G.H = H; G.failInfo = failInfo; G.seasonOf = seasonOf; G.stones = stones; G.title = title;
+  G.log[0].loaded = true; resume(G.log[0]);
+  if (typeof document !== 'undefined') initUI(G, H);
+
+// ===== Экран: canvas со спрайтами из assets.svg, подсветка «что будет на следующий ход», касания, кнопки, журнал =====
+function initUI(G, H) {
+  const $ = s => document.getElementById(s);
+  const board = $('board'), canvas = $('c'), ctx = canvas.getContext('2d');
+  const el = { undo: $('undo'), restart: $('restart'), next: $('next'), copy: $('copy'), closejr: $('closejr'), copied: $('copied'), lv: $('lv'), score: $('score'), status: $('status'), msg: $('msg'), journal: $('journal') };
+  const FONT = '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
+  const INK = '#354942', MUTED = '#66796f', PATH = '#e1e7db', TICK_ON = '#76917d', TICK_OFF = '#e1e5dc', TICK_STROKE = '#8a9b8a', DASH = '#b0beb0';
+  // координаты спрайтов — из комментария в начале assets.svg (лист 768 × 512, клетка 128)
+  const SHEET = { stone: [0, 0], today: [128, 0], 'today-next': [256, 0], bulb: [384, 0], 'soil-1': [512, 0], 'soil-2': [640, 0], 'soil-3': [0, 128], 'dig-ready': [128, 128],
+    'walking-shadow': [256, 128], 'bed-wait': [384, 128], 'bed-long': [512, 128], flower: [640, 128], 'bed-missed': [0, 256], 'season-last': [128, 256], 'step-arrow': [256, 256], tap: [384, 256],
+    'mark-А': [512, 256], 'mark-Б': [640, 256], 'mark-В': [0, 384], 'mark-Г': [128, 384], undo: [256, 384], restart: [384, 384], 'bed-closed': [512, 384], exit: [640, 384] };
+  const SS = 2;                                   // лист растянут в 2×: чётче на плотных экранах; рисунок тот же
+  const img = new Image(); let ready = false;
+  img.onload = () => { ready = true; paintButtons(); draw(); };
+  img.onerror = () => { ready = false; draw(); };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(ASSETS_SVG.replace('width="768" height="512"', 'width="1536" height="1024"'));
+  let geo = null, anim = null, tapFx = null, down = null;
+
+  // ---- геометрия: дорожка змейкой, камни по строкам (ширина клетки ≥ 48 px, чтобы попадать пальцем), клумбы над камнями, срезы под ними
+  const PITCH = 2.2, TOP = 1.3, BOT = 1.45;
+  function layout() {
+    const len = G.cur.level.len, W = Math.max(240, board.clientWidth), Hh = Math.max(240, board.clientHeight);
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(Hh * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(Hh * dpr); }
+    const pad = Math.max(8, Math.min(14, W * 0.03)), minCell = 48;
+    // сколько камней в ряду: вариант с наибольшей клеткой (клетка ≥ 48 px, чтобы попадать пальцем); при почти равных — меньше рядов
+    const opts = [];
+    for (let pr = 3; pr <= 8; pr++) { const rows = Math.ceil(len / pr); if (pr > len) break;
+      opts.push({ pr, rows, cs: Math.min(96, (W - 2 * pad) / (pr + 0.3), (Hh - 2 * pad) / ((rows - 1) * PITCH + TOP + BOT)) }); }
+    const best = opts.reduce((m, o) => (o.cs > m.cs ? o : m), opts[0]);
+    const opt = opts.filter(o => o.cs >= 0.94 * best.cs).sort((a, b) => a.rows - b.rows)[0];
+    const rows = opt.rows, base = Math.floor(len / rows), extra = len - base * rows;
+    const counts = Array.from({ length: rows }, (_, r) => base + (r < extra ? 1 : 0)), maxRow = counts[0];
+    let cs = Math.max(26, opt.cs);
+    // ряды раскладываются по высоте доски (не теснее PITCH и не реже 3 клеток), доска центрируется
+    const pitch = rows > 1 ? Math.min(3, Math.max(PITCH, ((Hh - 2 * pad) / cs - TOP - BOT) / (rows - 1))) : PITCH;
+    const bw = (maxRow - 1) * cs + 1.3 * cs, bh = (rows - 1) * pitch * cs + (TOP + BOT) * cs;
+    const x0 = (W - bw) / 2 + 0.65 * cs, y0 = (Hh - bh) / 2 + TOP * cs;
+    const st = []; let col = 0;
+    for (let r = 0; r < rows; r++) { const ltr = r % 2 === 0; for (let k = 0; k < counts[r]; k++) { st.push({ x: x0 + col * cs, y: y0 + r * pitch * cs, dir: ltr ? 1 : -1 }); col += ltr ? 1 : -1; } col -= ltr ? 1 : -1; }
+    const last = st[len - 1];
+    geo = { cs, stones: st, exit: { x: last.x, y: last.y + 0.95 * cs }, W, Hh, dpr, pad };
+  }
+  function stoneAt(px, py) {                      // камень по касанию: сам камень, а если под ним луковица — и её срез
+    if (!geo) return null; let best = null, bd = Infinity; const cs = geo.cs, S = G.cur;
+    geo.stones.forEach((s, i) => {
+      const buried = S.bulbs.some(b => b.st === 'под' && b.under === i + 1);
+      if (Math.abs(s.x - px) > 0.5 * cs || py < s.y - 0.5 * cs || py > s.y + (buried ? 0.98 : 0.5) * cs) return;
+      const d = Math.hypot(s.x - px, s.y - py); if (d < bd) { bd = d; best = i + 1; }
+    });
+    return best;
+  }
+  const side = st => (st.x + 0.95 * geo.cs > geo.W - geo.pad ? -1 : 1);
+
+  // ---- отрисовка
+  const rrect = (x, y, w, h, r) => { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); };
+  function spr(name, cx, cy, size, alpha) {
+    if (!ready) { fallback(name, cx, cy, size); return; }
+    const [sx, sy] = SHEET[name];
+    ctx.globalAlpha = alpha == null ? 1 : alpha;
+    ctx.drawImage(img, sx * SS, sy * SS, 128 * SS, 128 * SS, cx - size / 2, cy - size / 2, size, size);
+    ctx.globalAlpha = 1;
+  }
+  function fallback(name, cx, cy, size) {        // лист не загрузился: простые пятна, чтобы сад оставался играбельным
+    ctx.beginPath(); ctx.lineWidth = Math.max(1, size * 0.04);
+    if (name === 'stone') { ctx.fillStyle = '#e5ebe1'; ctx.strokeStyle = '#96a696'; ctx.ellipse(cx, cy + size * 0.06, size * 0.42, size * 0.28, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    else if (name === 'today') { ctx.fillStyle = '#f4e5c8'; ctx.strokeStyle = '#d29a43'; ctx.ellipse(cx, cy, size * 0.3, size * 0.26, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    else if (name === 'bulb') { ctx.fillStyle = '#e3dfd1'; ctx.strokeStyle = '#68796d'; ctx.ellipse(cx, cy, size * 0.28, size * 0.3, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    else if (name === 'bed-wait' || name === 'bed-long' || name === 'bed-closed') { ctx.fillStyle = '#d5decd'; ctx.strokeStyle = '#6e8773'; ctx.ellipse(cx, cy + size * 0.1, size * 0.4, size * 0.18, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+    else if (name === 'flower') { ctx.fillStyle = '#e8e5f0'; ctx.strokeStyle = '#77718e'; ctx.arc(cx, cy - size * 0.1, size * 0.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+  }
+  function text(s, x, y, size, color, align, weight, halo) {
+    ctx.font = (weight || 400) + ' ' + size + 'px ' + FONT; ctx.textAlign = align || 'left'; ctx.textBaseline = 'middle';
+    if (halo) { ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.strokeText(s, x, y); }
+    ctx.fillStyle = color; ctx.fillText(s, x, y);
+  }
+  function drawPath() {
+    const { cs, stones } = geo;
+    ctx.strokeStyle = PATH; ctx.lineWidth = 0.3 * cs; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(stones[0].x, stones[0].y);
+    for (let i = 1; i < stones.length; i++) { const a = stones[i - 1], b = stones[i]; if (a.y === b.y) ctx.lineTo(b.x, b.y); else { const xc = a.x + 0.5 * cs; ctx.bezierCurveTo(xc, a.y, xc, b.y, b.x, b.y); } }
+    ctx.stroke();
+  }
+  function ticks(x, y, n, left, cs) {             // пора клумбы: заполненные — сколько камней «сегодня» ещё может пройти
+    const tw = 0.075 * cs, gap = 0.035 * cs, h = 0.045 * cs, total = n * tw + (n - 1) * gap; let xx = x - total / 2;
+    for (let i = 0; i < n; xx += tw + gap, i++) { rrect(xx, y, tw, h, 0.02 * cs); ctx.fillStyle = i < left ? TICK_ON : TICK_OFF; ctx.fill(); ctx.strokeStyle = TICK_STROKE; ctx.lineWidth = 0.7; ctx.stroke(); }
+  }
+  function chevron(x, y, dir, cs) {               // следующий шаг идущей: пунктирный уголок в зазоре перед её камнем
+    ctx.strokeStyle = MUTED; ctx.lineWidth = Math.max(1, 0.025 * cs); ctx.setLineDash([0.04 * cs, 0.03 * cs]);
+    ctx.beginPath(); ctx.moveTo(x - dir * 0.05 * cs, y - 0.07 * cs); ctx.lineTo(x + dir * 0.05 * cs, y); ctx.lineTo(x - dir * 0.05 * cs, y + 0.07 * cs); ctx.stroke(); ctx.setLineDash([]);
+  }
+  function drawBed(b, S) {
+    const st = geo.stones[b.bed - 1], cs = geo.cs, bx = st.x, by = st.y - 0.8 * cs;
+    ctx.setLineDash([0.06 * cs, 0.07 * cs]); ctx.strokeStyle = DASH; ctx.lineWidth = Math.max(1, 0.025 * cs);
+    ctx.beginPath(); ctx.moveTo(bx, by + 0.3 * cs); ctx.lineTo(bx, st.y - 0.42 * cs); ctx.stroke(); ctx.setLineDash([]);
+    const season = G.seasonOf(S.level, b), left = Math.max(0, season - Math.max(0, S.today - b.bed));
+    if (b.st === 'цв') { spr(b.long ? 'bed-long' : 'bed-wait', bx, by, 0.72 * cs); spr('flower', bx, by - 0.04 * cs, 0.7 * cs); text('цветёт', bx, by + 0.33 * cs, 0.13 * cs, MUTED, 'center', 400, true); }
+    else if (b.st === 'мимо') spr('bed-missed', bx, by, 0.72 * cs);
+    else { spr(left <= 0 ? 'bed-closed' : b.long ? 'bed-long' : 'bed-wait', bx, by, 0.72 * cs); ticks(bx, by + 0.3 * cs, season, left, cs); if (left === 1) spr('season-last', bx, by, 0.9 * cs); }
+    spr('mark-' + b.n, bx, by + 0.14 * cs, 0.2 * cs);
+  }
+  function drawBuried(b) {
+    const st = geo.stones[b.under - 1], cs = geo.cs, d = side(st), cy = st.y + 0.62 * cs;
+    spr('bulb', st.x, cy, 0.44 * cs); spr('soil-' + Math.min(3, b.depth), st.x, cy - 0.03 * cs, 0.56 * cs);
+    spr('mark-' + b.n, st.x, st.y + 0.84 * cs, 0.14 * cs);
+    text(b.n + ' · ' + b.depth, st.x + d * 0.38 * cs, cy, 0.15 * cs, INK, d > 0 ? 'left' : 'right');
+  }
+  function drawBulbAt(x, y, cs, n, a) { spr('bulb', x, y, 0.56 * cs, a); spr('mark-' + n, x, y + 0.2 * cs, 0.18 * cs, a); }
+  function drawWalker(b) {
+    const st = geo.stones[b.pos - 1], cs = geo.cs, p = animPos('bulb', b.n) || { x: st.x, y: st.y, a: 1 }, d = side(st);
+    spr('walking-shadow', st.x, st.y + 0.02 * cs, 0.9 * cs);
+    drawBulbAt(p.x, p.y - 0.06 * cs, cs, b.n, p.a);
+    text(b.n, p.x + d * 0.3 * cs, p.y - 0.22 * cs, 0.15 * cs, INK, 'center', 650, true);
+    const nx = geo.stones[b.pos]; if (nx && nx.y === st.y && !anim) chevron(st.x + st.dir * 0.5 * cs, st.y, st.dir, cs);
+  }
+  function drawToday(S) {
+    const cs = geo.cs, p = animPos('today');
+    if (S.today > S.level.len && !p) return;      // «сегодня» сошло с дорожки
+    const st = geo.stones[Math.min(S.today, S.level.len) - 1], x = p ? p.x : st.x, y = (p ? p.y : st.y) - 0.1 * cs;
+    spr('today', x, y, 0.72 * cs, p ? p.a : 1);
+  }
+  function draw() {
+    if (!geo) return;
+    const S = G.cur, cs = geo.cs, { W, Hh, dpr } = geo;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, Hh);
+    drawPath();
+    spr('exit', geo.exit.x, geo.exit.y, 0.5 * cs); text('выход', geo.exit.x, geo.exit.y + 0.38 * cs, 0.14 * cs, MUTED, 'center');
+    geo.stones.forEach((st, i) => { spr('stone', st.x, st.y, 0.8 * cs); text(String(i + 1), st.x, st.y + 0.33 * cs, 0.15 * cs, MUTED, 'center'); });
+    for (const b of S.bulbs) drawBed(b, S);
+    for (const b of S.bulbs) if (b.st === 'под') drawBuried(b);
+    for (const m of H.legal()) if (typeof m !== 'string') spr('dig-ready', geo.stones[m.s - 1].x, geo.stones[m.s - 1].y, 0.92 * cs);
+    for (const b of S.bulbs) if (b.st === 'идёт') drawWalker(b);
+    if (anim) for (const it of anim.items) if (it.kind === 'bulb' && it.out) { const p = animPos('bulb', it.n); if (p) drawBulbAt(p.x, p.y - 0.06 * cs, cs, it.n, p.a); }
+    if (!SK.over(S)) { const nx = S.today + 1; if (nx <= S.level.len) spr('today-next', geo.stones[nx - 1].x, geo.stones[nx - 1].y + 0.06 * cs, 0.9 * cs); else spr('today-next', geo.exit.x, geo.exit.y, 0.62 * cs); }
+    drawToday(S);
+    if (tapFx) { const t = (performance.now() - tapFx.t0) / 350; if (t >= 1) tapFx = null; else spr('tap', geo.stones[tapFx.s - 1].x, geo.stones[tapFx.s - 1].y, 0.5 * cs, 1 - t); }
+  }
+
+  // ---- такт: «сегодня», идущие и выкопанная луковица скользят на камень вперёд; зацветшая (прошедшая мимо) тает у клумбы
+  function startAnim(prev) {
+    const S = G.cur, cs = geo.cs, P = i => (i > S.level.len ? { x: geo.exit.x, y: geo.exit.y } : geo.stones[i - 1]);
+    const items = [];
+    if (S.today !== prev.today) items.push({ kind: 'today', from: P(prev.today), to: P(S.today), out: S.today > S.level.len });
+    S.bulbs.forEach((b, i) => {
+      const o = prev.bulbs[i];
+      if (o.st === 'под' && b.st === 'идёт') items.push({ kind: 'bulb', n: b.n, from: { x: P(b.pos).x, y: P(b.pos).y + 0.62 * cs }, to: P(b.pos), inn: true });
+      else if (o.st === 'идёт' && b.st === 'идёт') items.push({ kind: 'bulb', n: b.n, from: P(o.pos), to: P(b.pos) });
+      else if (o.st === 'идёт' && b.st !== 'идёт') items.push({ kind: 'bulb', n: b.n, from: P(o.pos), to: P(b.bed), out: true });
+    });
+    if (!items.length) { draw(); return; }
+    anim = { t0: performance.now(), dur: 380, items }; draw(); requestAnimationFrame(tick);
+  }
+  function tick() { if (!anim) return; if (performance.now() - anim.t0 >= anim.dur) { anim = null; draw(); return; } draw(); requestAnimationFrame(tick); }
+  function animPos(kind, n) {
+    if (!anim) return null; const it = anim.items.find(i => i.kind === kind && (kind === 'today' || i.n === n)); if (!it) return null;
+    const t = Math.min(1, (performance.now() - anim.t0) / anim.dur), e = 1 - Math.pow(1 - t, 3);
+    const a = it.inn ? Math.min(1, t * 2) : it.out ? 1 - Math.max(0, (t - 0.45) / 0.55) : 1;
+    return { x: it.from.x + (it.to.x - it.from.x) * e, y: it.from.y + (it.to.y - it.from.y) * e, a };
+  }
+
+  // ---- строка состояния, сообщение исхода, кнопки
+  function statusText(S) {
+    if (SK.won(S)) return 'Сад зацвёл · «сегодня» сошло с дорожки';
+    const walk = S.bulbs.filter(b => b.st === 'идёт');
+    return ['«Сегодня» на ' + Math.min(S.today, S.level.len) + (S.today > S.level.len ? ', сошло с дорожки' : ''),
+      walk.length ? walk.map(b => b.n + ' — ' + G.stones(S.today - b.pos) + ' позади').join(' · ') : 'идущих нет'].join(' · ');
+  }
+  function syncUI() {
+    const S = G.cur, N = S.bulbs.length, X = S.bulbs.filter(b => b.st === 'цв').length, w = SK.won(S), f = G.failInfo(S), last = G.level >= G.ALL.length;
+    el.lv.innerHTML = ''; el.lv.append('Уровень ' + G.level + ' из ' + G.ALL.length); const tt = document.createElement('small'); tt.textContent = G.title(G.ALL[G.level - 1]); el.lv.append(tt);
+    el.score.textContent = 'цветёт ' + X + ' из ' + N;
+    el.status.textContent = statusText(S);
+    el.msg.className = 'msg ' + (w ? 'win' : f ? 'fail' : '');
+    el.msg.textContent = w ? 'Сад зацвёл: все клумбы цветут, «сегодня» сошло с дорожки.' + (last ? ' Это последний уровень.' : '') : f ? failText(f) : '';
+    const h = G.history.length > 0;
+    el.undo.disabled = !h; el.restart.disabled = !h; el.next.disabled = !(w && !last);
+    el.undo.classList.toggle('primary', !!f); el.next.classList.toggle('primary', w && !last);
+  }
+  function copyText(t) {
+    const fallbackCopy = () => { const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.left = '-9999px'; document.body.appendChild(ta); ta.select();
+      let ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; } ta.remove(); return ok; };
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t).then(() => true, () => fallbackCopy());
+    return Promise.resolve(fallbackCopy());
+  }
+  function paintButtons() {                       // значки «Отменить ход» и «Заново» — из того же листа
+    for (const [b, name] of [[el.undo, 'undo'], [el.restart, 'restart']]) {
+      if (b.querySelector('canvas')) continue;
+      const c = document.createElement('canvas'), d = Math.round(24 * Math.min(2, window.devicePixelRatio || 1)); c.width = d; c.height = d;
+      const [sx, sy] = SHEET[name]; c.getContext('2d').drawImage(img, sx * SS, sy * SS, 128 * SS, 128 * SS, 0, 0, d, d); b.insertBefore(c, b.firstChild);
+    }
+  }
+
+  G.on = prev => { layout(); syncUI(); if (prev) startAnim(prev); else { anim = null; draw(); } };
+  G.view = {
+    cellXY(m) {
+      if (!geo) layout();
+      if (!geo) return null;
+      // принимает ход как в legal() ('ждать' или {s}), запись names() ({move, name}) и имя хода; «ждать» — камень «сегодня» (тап по нему — ожидание)
+      if (m && typeof m === 'object' && m.move !== undefined) m = m.move;
+      if (m && typeof m === 'object' && typeof m.s !== 'number' && typeof m.name === 'string') m = m.name;
+      if (typeof m === 'string' && m !== 'ждать') { const e = H.names().find(x => x.name === m); m = e ? e.move : null; }
+      const s = typeof m === 'string' ? Math.min(G.cur.today, G.cur.level.len) : (m && typeof m.s === 'number' ? m.s : null);
+      if (!s || s < 1 || s > geo.stones.length) return null;
+      const st = geo.stones[s - 1], r = canvas.getBoundingClientRect();
+      return [Math.round(r.left + canvas.clientLeft + window.scrollX + st.x), Math.round(r.top + canvas.clientTop + window.scrollY + st.y)];
+    },
+    btnXY(label) {
+      const b = Array.from(document.querySelectorAll('button')).find(x => x.textContent.trim() === label);
+      if (!b || b.disabled || !b.getClientRects().length) return null;
+      const r = b.getBoundingClientRect();
+      return [Math.round(r.left + window.scrollX + r.width / 2), Math.round(r.top + window.scrollY + r.height / 2)];
+    },
+  };
+
+  // ---- касание по камню: выкопка, если камень позади «сегодня» под луковицей и свободен, иначе ожидание
+  canvas.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, id: e.pointerId }; });
+  canvas.addEventListener('pointercancel', () => { down = null; });
+  canvas.addEventListener('pointerup', e => {
+    if (!down || down.id !== e.pointerId) return;
+    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y); down = null; if (moved > 12) return;
+    const r = canvas.getBoundingClientRect(), s = stoneAt(e.clientX - r.left, e.clientY - r.top);
+    if (!s) return;
+    const ms = H.legal(); if (!ms.length) return;
+    const dig = ms.find(m => typeof m !== 'string' && m.s === s);
+    tapFx = { s, t0: performance.now() };
+    H.step(dig || 'ждать');
+  });
+  el.undo.onclick = () => H.undo();
+  el.restart.onclick = () => H.restart();
+  el.next.onclick = () => { if (SK.won(G.cur) && G.level < G.ALL.length) H.load(G.level + 1); };
+  el.copy.onclick = () => {
+    const t = H.journal(); el.journal.textContent = t; el.journal.hidden = false; el.closejr.hidden = false; el.copied.hidden = true;
+    G.modal = true; G.pause(G.log[G.level - 1]);
+    copyText(t).then(ok => { el.copied.hidden = false; el.copied.textContent = ok ? 'Журнал скопирован в буфер обмена.' : 'Не удалось скопировать автоматически — выделите текст журнала и скопируйте его сами.'; });
+    G.on(null);
+  };
+  el.closejr.onclick = () => { el.journal.hidden = true; el.closejr.hidden = true; el.copied.hidden = true; G.modal = false; G.resume(G.log[G.level - 1]); G.on(null); };
+  window.addEventListener('resize', () => { layout(); draw(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) G.log.forEach(r => { if (r.loaded) G.pause(r); }); else G.resume(G.log[G.level - 1]); });
+  layout(); syncUI(); draw();
+}
+})();
+</script>
+
+<!-- Как играть / How to play: добавлено при выкладке на сайт игр -->
+<style>
+#htp-ov{position:fixed;inset:0;z-index:2147483000;background:rgba(40,50,55,.45);display:none;align-items:center;justify-content:center;padding:16px}
+#htp-ov.on{display:flex}
+#htp-card{background:#fffdf7;color:#2c3236;max-width:460px;width:100%;max-height:86vh;overflow:auto;border-radius:16px;padding:16px 18px 14px;box-shadow:0 10px 40px rgba(0,0,0,.25);font:16px/1.45 -apple-system,"Segoe UI",Roboto,sans-serif}
+#htp-card .htp-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px}
+#htp-card h2{margin:0;font-size:20px}
+#htp-card ul{margin:0;padding-left:20px}#htp-card li{margin:0 0 8px}
+#htp-card .htp-lang{flex:none;display:flex;border:1px solid #c9d3d6;border-radius:9px;overflow:hidden}
+#htp-card .htp-lang button{border:0;background:none;padding:3px 8px;font-family:inherit;font-size:13px;line-height:1.2;color:#5b6468;cursor:pointer}
+#htp-card .htp-lang button.cur{background:#3f6b57;color:#fff}
+#htp-card .htp-note{color:#6b7478;font-size:14px;margin:4px 0 0}
+#htp-card .htp-go{display:block;width:100%;margin-top:10px;padding:11px;border:0;border-radius:10px;background:#3f6b57;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+#htp-fixed{position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:2147482999;border:1px solid #c9d3d6;background:#fffdf7;color:#2c3236;border-radius:14px;padding:4px 12px;font:14px/1.2 -apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer}
+</style>
+<div id="htp-ov" role="dialog" aria-modal="true" aria-labelledby="htp-h"><div id="htp-card">
+<div class="htp-top"><h2 id="htp-h"></h2><div class="htp-lang"><button type="button" data-l="ru">RU</button><button type="button" data-l="en">EN</button></div></div>
+<ul id="htp-list"></ul><p class="htp-note" id="htp-note"></p><button class="htp-go" type="button" id="htp-go"></button></div></div>
+<script>
+(function(){
+  var T={"ru": {"title": "Как играть: Отрытая пора", "items": ["<b>Цель:</b> все клумбы цветут, и «сегодня» (зайчик) ушло с дорожки.", "«Сегодня» каждый ход шагает на камень вперёд по дорожке.", "<b>Ваш ход</b> — коснуться камня позади «сегодня», под которым зарыта луковица. Она выкапывается и с этого хода идёт за «сегодня», отставая ровно на столько камней, на сколько была позади. Глубокую луковицу выкапывают в несколько касаний — по слою.", "Касание поля в любом другом месте — <b>ждать</b>: «сегодня» просто шагает дальше.", "Луковица зацветёт на своей клумбе, только если «сегодня» в этот момент ушло вперёд не дальше <b>поры</b> уровня (долгая клумба ждёт вдвое дольше). Иначе пройдёт мимо — уровень не закрыть.", "Ход можно отменить — сколько угодно раз."], "note": "Сама игра пока только на русском.", "go": "Понятно, играть", "btn": "Как играть"}, "en": {"title": "How to play: Dug-Up Season", "items": ["<b>Goal:</b> every flowerbed blooms, and “today” (the bunny) has left the path.", "“Today” steps one stone forward along the path on every move.", "<b>Your move:</b> tap a stone behind “today” with a bulb buried under it. The bulb is dug up and from then on follows “today”, staying exactly as many stones behind as it was when dug. A deep bulb takes several taps — one layer each.", "Tapping anywhere else on the field means <b>wait</b>: “today” just steps on.", "A bulb blooms on its bed only if “today” is no further ahead than the level's <b>season</b> at that moment (a long bed waits twice as long). Otherwise it walks past — the level can't be finished.", "Moves can be undone — as many times as you like."], "note": "The game itself is in Russian for now; this card explains the rules.", "go": "Got it, play", "btn": "How to play"}}, SLUG='season-behind-today', FIXED=false, KEY='htp-seen:'+SLUG, ov=document.getElementById('htp-ov');
+  function get(k){try{return localStorage.getItem(k);}catch(e){return null;}} function set(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+  var q=(location.search.match(/[?&]lang=(ru|en)/)||[])[1];
+  var lang=q||get('games-lang')||((navigator.language||'').toLowerCase().indexOf('ru')===0?'ru':'en');
+  var b=document.createElement('button'); b.type='button';
+  function paint(){var t=T[lang];document.getElementById('htp-h').textContent=t.title;document.getElementById('htp-list').innerHTML=t.items.map(function(i){return '<li>'+i+'</li>';}).join('');
+    document.getElementById('htp-note').textContent=t.note;document.getElementById('htp-go').textContent=t.go;b.textContent=t.btn;
+    [].forEach.call(ov.querySelectorAll('.htp-lang button'),function(x){x.classList.toggle('cur',x.getAttribute('data-l')===lang);});}
+  function open(){paint();ov.classList.add('on');} function close(){ov.classList.remove('on');set(KEY,'1');}
+  [].forEach.call(ov.querySelectorAll('.htp-lang button'),function(x){x.addEventListener('click',function(){lang=x.getAttribute('data-l');set('games-lang',lang);paint();});});
+  document.getElementById('htp-go').addEventListener('click',close);
+  ov.addEventListener('click',function(e){if(e.target===ov)close();});
+  var copy=document.getElementById('copy');
+  if(copy&&copy.parentNode&&!FIXED){copy.insertAdjacentElement('beforebegin',b);} else {b.id='htp-fixed';document.body.appendChild(b);}
+  b.addEventListener('click',open); paint();
+  if(get(KEY)!=='1'&&!/[?&](selftest|level|test)=/.test(location.search))open();
+})();
+</script>
+</body>
+</html>

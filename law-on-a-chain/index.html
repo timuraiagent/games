@@ -1,0 +1,639 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Закон на цепи — видит ли игрокиня 30–50 до нажатия, какие капли сейчас под законом, а какие отданы тяжести, и остаётся ли игра лёгкой после первого утонувшего тапа?</title>
+<style>
+:root{--paper:#f7f8f4;--ink:#2f4641;--muted:#657b73;--line:#d5dfd3;--law:#b66a3d;--blue:#486d75;--white:#fcfdf9}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none;-webkit-text-size-adjust:100%}
+.app{max-width:600px;margin:0 auto;padding:12px 12px calc(12px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
+header{display:flex;flex-direction:column;gap:4px;padding:0 2px}
+header .eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+header h1{margin:0;font:500 14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink)}
+.board{width:100%;line-height:0}
+canvas{box-sizing:content-box;display:block;touch-action:none;outline:none;border:1px solid #c8d2c7;border-radius:14px;background:#f0f3ed;box-shadow:0 5px 18px #2f46410a}
+.buttons{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:15px;color:var(--ink);background:var(--white);border:1px solid #b7c1b9;border-radius:10px;padding:10px 14px;min-height:44px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:active{background:#e5ebe1}
+button:disabled{opacity:.4;cursor:default}
+button.primary{background:#edd0b8;border-color:#b66a3d}
+button.hidden{display:none}
+@media(max-height:700px){.app{gap:7px;padding:9px 12px calc(9px + env(safe-area-inset-bottom))}button{min-height:42px;padding:9px 13px}}
+.overlay{position:fixed;inset:0;background:#2f464166;display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.overlay.hidden{display:none}
+.sheet{background:var(--white);border-radius:14px;padding:14px;width:100%;max-width:560px;display:flex;flex-direction:column;gap:10px;max-height:92vh}
+.sheet h2{margin:0;font-size:17px;font-weight:600;line-height:1.3}
+.sheet textarea{font:13px/1.45 ui-monospace,Menlo,monospace;color:var(--ink);width:100%;flex:1;min-height:40vh;border:1px solid var(--line);border-radius:8px;padding:8px;background:#f7f8f3;resize:none;-webkit-user-select:text;user-select:text}
+.sheet .note{color:var(--muted);font-size:14px;margin:0}
+</style>
+</head>
+<body>
+<div class="app">
+  <header><div class="eyebrow" id="lv">Закон на цепи</div><h1>Видит ли игрокиня 30–50 до нажатия, какие капли сейчас под законом, а какие отданы тяжести, и остаётся ли игра лёгкой после первого утонувшего тапа?</h1></header>
+  <div class="board" id="board"><canvas id="c"></canvas></div>
+  <div class="buttons">
+    <button id="undo" type="button">Отменить ход</button>
+    <button id="restart" type="button">Заново</button>
+    <button id="next" type="button" class="primary hidden">Дальше</button>
+    <button id="copy" type="button">Скопировать журнал</button>
+  </div>
+</div>
+<div class="overlay hidden" id="ov"><div class="sheet"><h2>Журнал плейтеста</h2><textarea id="jt" readonly></textarea><p class="note" id="jn"></p><button id="close" type="button">Закрыть</button></div></div>
+
+<script>
+// ===== Скелет механики — дословно из mechanics/law-on-a-chain/skeleton.js; старое состояние apply не меняет =====
+const SK = (function (module) {
+// СКЕЛЕТ «Закон на цепи» (по sketch.md, возврат 2026-11-30). Ход один — нажать любую клетку:
+// кольцо (закон «вода течёт в гору») переходит в неё и сразу идёт такт; нажать клетку, где стоит
+// кольцо, — «ждать», такт без перестановки. Капля не дальше R шагов от кольца лезет в самую высокую
+// соседнюю по сторону клетку, вне досягаемости — стекает в самую низкую; равные высоты или развилка —
+// стоит; в клетку с другой каплей не входят (обе стоят), в освободившуюся за такт войти можно, обмен
+// клетками запрещён. Вошедшая в клумбу поит её и остаётся в ней навсегда; вошедшая в пруд потеряна —
+// уровень не закрыть. Цель: напоены все клумбы. Рост «клумба отдаёт» (give: true): полная клумба в
+// досягаемости закона отпускает каплю — та лезет вверх, клумба пустеет; на «развести-соседей» без
+// этого верхнюю клумбу не напоить. До первого хода кольца нет и сад не тикает. Знаки: цифра — высота
+// пустой клетки, F клумба ждёт воды, W пруд, a b c капли, A B C капля под кольцом, O кольцо на пустой,
+// # край сада.
+
+const DIRS = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+const ch = (rows, x, y) => (rows[y] && rows[y][x]) || '#';
+const pass = (lv, x, y) => ch(lv.map, x, y) !== '#' && ch(lv.h, x, y) !== '#';
+const hh = (lv, x, y) => +ch(lv.h, x, y);
+const kk = (x, y) => x + ',' + y;
+
+// Уровни — данными, по одному на каждую из трёх ситуаций карточки. h — высоты клеток, map — фичи и капли.
+const levels = [
+  { id: 'кто-ближе-к-пруду', intro: true, R: 0,
+    h: ['3333333', '3313333', '2210223'],
+    map: ['.......', '.F..F..', '.a.Wb..'] },
+  { id: 'развести-соседей', R: 1, give: true,
+    h: ['##6###', '##50##', '#4443#', '33231#', '#322##', '##0###'],
+    map: ['##.###', '##FW##', '#.F..#', '..abF#', '#.c.##', '##W###'] },
+  { id: 'через-плечо', R: 0,
+    h: ['#####', '#####', '254##', '#44##', '#3210', '#####'],
+    map: ['#####', '#####', 'F.###', '#..##', '#d..W', '#####'] },
+];
+
+function init(level) {
+  const drops = [];
+  level.map.forEach((row, y) => [...row].forEach((c, x) => { if (c >= 'a' && c <= 'z') drops.push([x, y]); }));
+  return { lv: level, ring: null, drops, lost: 0 };
+}
+
+// Замыслы капель на такт: напоенная стоит (кроме «клумба отдаёт» — тогда в досягаемости лезет вверх),
+// в законе — в самую высокую соседнюю, вне — в самую низкую, при равных высотах стоит.
+function plan(S, ring) {
+  const reach = (x, y) => ring !== null && Math.abs(x - ring[0]) + Math.abs(y - ring[1]) <= S.lv.R;
+  return S.drops.map(([x, y]) => {
+    if (ch(S.lv.map, x, y) === 'F' && !(S.lv.give && reach(x, y))) return null;
+    const ns = DIRS.map(([dx, dy]) => [x + dx, y + dy]).filter(([a, b]) => pass(S.lv, a, b));
+    if (!ns.length) return null;
+    const hs = ns.map(([a, b]) => hh(S.lv, a, b));
+    const best = reach(x, y) ? Math.max(...hs) : Math.min(...hs);
+    if (hs.filter(v => v === best).length > 1) return null;
+    return ns[hs.indexOf(best)];
+  });
+}
+
+// Такт: столкновения — две в одну клетку или обмен: обе стоят; в клетку стоящей не входят.
+function tick(S, ring) {
+  const raw = plan(S, ring), cnt = {};
+  raw.forEach(t => { if (t) cnt[kk(...t)] = (cnt[kk(...t)] || 0) + 1; });
+  const stay = new Set(S.drops.filter((d, i) => !raw[i]).map(d => kk(...d)));
+  const drops = []; let lost = S.lost;
+  S.drops.forEach(([x, y], i) => {
+    let to = raw[i];
+    if (to && (cnt[kk(...to)] > 1 || stay.has(kk(...to)))) to = null;
+    if (to) { const j = S.drops.findIndex(d => kk(...d) === kk(...to));
+      if (j >= 0 && raw[j] && kk(...raw[j]) === kk(x, y)) to = null; }
+    if (!to) { drops.push([x, y]); return; }
+    if (ch(S.lv.map, ...to) === 'W') { lost++; return; }
+    drops.push(to);
+  });
+  return { ...S, ring, drops, lost };
+}
+
+// Ход игрока и такт мира: кольцо переходит в нажатую клетку, капли шагают. Старое состояние не меняется.
+function apply(S, move) {
+  const ring = move === 'ждать' ? (S.ring ? S.ring.slice() : null) : move.split(',').map(Number);
+  return tick(S, ring);
+}
+
+function legal(S) {
+  if (over(S)) return [];
+  const out = [];
+  for (let y = 0; y < S.lv.map.length; y++) for (let x = 0; x < S.lv.map[0].length; x++) if (pass(S.lv, x, y)) out.push(kk(x, y));
+  if (S.ring) out.push('ждать');
+  return out;
+}
+
+const beds = lv => { const out = []; lv.map.forEach((row, y) => [...row].forEach((c, x) => { if (c === 'F') out.push(kk(x, y)); })); return out; };
+const won = S => { const have = new Set(S.drops.map(d => kk(...d))); return beds(S.lv).every(b => have.has(b)); };
+const over = S => won(S) || S.lost > 0;
+// В ключе всё, от чего зависит будущее: где кольцо и где капли (полито/потеряны выводятся из этого).
+const key = S => (S.ring ? kk(...S.ring) : 'нет') + '|' + S.drops.map(d => kk(...d)).sort().join(';');
+
+const LEGEND = 'цифра — высота пустой клетки  F клумба ждёт воды  W пруд  a b c капли  A B C капля под кольцом  O кольцо на пустой клетке  # край сада';
+function render(S) {
+  const rk = S.ring ? kk(...S.ring) : '';
+  return S.lv.map.map((row, y) => [...row].map((c, x) => {
+    const i = S.drops.findIndex(d => kk(...d) === kk(x, y));
+    if (i >= 0) { const b = String.fromCharCode(97 + i); return kk(x, y) === rk ? b.toUpperCase() : b; }
+    if (kk(x, y) === rk) return 'O';
+    const f = ch(S.lv.map, x, y);
+    return f === '.' || f >= 'a' && f <= 'z' ? String(hh(S.lv, x, y)) : f;
+  }).join('')).join('\n') + '\n' + LEGEND;
+}
+
+// Мера из карточки, строка «Ближе к цели»: «полито X из N» — X, число клумб с каплей.
+const score = S => { const have = new Set(S.drops.map(d => kk(...d))); return beds(S.lv).filter(b => have.has(b)).length; };
+
+module.exports = {
+  levels, init, legal, apply, won, over, key, render, score,
+  moveName: m => (m === 'ждать' ? 'ждать (кольцо на месте, такт)' : 'кольцо в клетку ' + m),
+  PASS: 'ждать',
+  PARAM: { name: 'досягаемость R', get: lv => lv.R, set: (lv, v) => ({ ...lv, R: v }) },
+  ELEMENTS: [{ name: 'клумба отдаёт: полная клумба в досягаемости закона отпускает каплю вверх, клумба пустеет',
+    strip: lv => ({ ...lv, give: false }) }],
+};
+  // внутренние функции скелета — только для предпросмотра и журнала (код скелета выше не меняется)
+  return Object.assign(module.exports, { plan, tick, kk, ch, pass, hh, DIRS });
+})({ exports: {} });
+
+// ===== Дополнительные уровни — дословно из mechanics/law-on-a-chain/levels.js =====
+const EXTRA = (function (module) {
+// Дополнительные уровни «Закон на цепи» (этап 6) — сверх трёх из skeleton.js; тот же вид данных, та же логика скелета.
+// Проверит ведущий: node pipeline2/tools/skeleton_check.js law-on-a-chain --levels mechanics/law-on-a-chain/levels.js
+// Числа уровней — в levels.json; в spec.md эти уровни перечислены идеями. По одной новой идее на уровень.
+module.exports = [
+  // 4. «Клумба как источник»: последнюю клумбу нечем напоить — каплю для неё отдаёт полная клумба (рост
+  //    «клумба отдаёт» как инструмент): напои нижнюю, подведи закон к полной — капля вылезет на плечо,
+  //    скатится на развилку-стоянку и кольцом поднимется в последнюю; опустевшую нижнюю второй ручей,
+  //    поднявшись по жёлобу, наполняет заново. Опасно отпустить полную клумбу раньше времени.
+  { id: 'клумба-как-источник', R: 0, give: true,
+    h: ['9999999', '##7####', '#121###', '##6####', '##4####', '##3####', '##12345'],
+    map: ['.......', '##F####', '#...###', '##.####', '##F####', '##a####', '##....b'] },
+
+  // 5. «Сначала та, что катится»: левая капля с первого такта катится к пруду, и успеть к ней можно,
+  //    только пока она на старте — подняв первой правую (та стоит на развилке-стоянке), левую уже
+  //    не догнать: её окно одно — первый ход.
+  { id: 'сначала-та-что-катится', R: 0,
+    h: ['#0###', '4065#', '3121#', '2543#', '#131#'],
+    map: ['#W###', 'F.F.#', 'b...#', '....#', '#.a.#'] },
+
+  // 6. «Лестница плеч»: клумба на вершине, за два плеча от капли; цикл «поднял на плечо — отвёл закон —
+  //    капля скатилась на террасу-стоянку» повторяется дважды, а второй подъём надо успеть сделать за один
+  //    такт, пока капля на верхнем плече, — под ней пруд.
+  { id: 'лестница-плеч', R: 0,
+    h: ['####', '##0#', '#65#', '#222#', '##4#', '##3#'],
+    map: ['####', '##W#', '#F.#', '#...#', '##.#', '##a#'] },
+];
+  return module.exports;
+})({ exports: {} });
+
+
+// ===== Общие вспомогательные функции (без DOM) =====
+// имена капель — по порядку чтения карты (init скелета собирает их так же)
+const LETTERS = 'АБВГДЕЖЗИК';
+const initialIds = S => S.drops.map((_, i) => LETTERS[i] || String(i + 1));
+const reach = (S, ring, x, y) => ring !== null && Math.abs(x - ring[0]) + Math.abs(y - ring[1]) <= S.lv.R;
+const ringFor = (S, move) => (move === 'ждать' ? (S.ring ? S.ring.slice() : null) : move.split(',').map(Number));
+const total = S => S.lv.map.join('').split('').filter(c => c === 'F').length;
+
+// Судьбы капель за такт при кольце в ring — те же решения, что принимает tick скелета, но с именами капель:
+// нужно для стрелок предпросмотра и для журнала (какая капля утонула и где). Само положение считает только apply.
+function track(S, ring) {
+  const raw = SK.plan(S, ring), cnt = {};
+  raw.forEach(t => { if (t) { const k = SK.kk(t[0], t[1]); cnt[k] = (cnt[k] || 0) + 1; } });
+  const stay = new Set(S.drops.filter((d, i) => !raw[i]).map(d => SK.kk(d[0], d[1])));
+  return S.drops.map(([x, y], i) => {
+    let to = raw[i];
+    if (to && (cnt[SK.kk(to[0], to[1])] > 1 || stay.has(SK.kk(to[0], to[1])))) to = null;
+    if (to) { const j = S.drops.findIndex(d => SK.kk(d[0], d[1]) === SK.kk(to[0], to[1]));
+      if (j >= 0 && raw[j] && SK.kk(raw[j][0], raw[j][1]) === SK.kk(x, y)) to = null; }
+    return { from: [x, y], to: to ? [to[0], to[1]] : null, pond: !!to && SK.ch(S.lv.map, to[0], to[1]) === 'W',
+      bed: SK.ch(S.lv.map, x, y) === 'F', law: reach(S, ring, x, y) };
+  });
+}
+
+// ===== Прототип: состояние партии, история для отмены, журнал, хук window.LAW_ON_A_CHAIN (без DOM) =====
+function main() {
+  const ALL = SK.levels.concat(EXTRA);
+  // par и планы — из skeleton.json и levels.json (skeleton_check 2), по порядку уровней
+  const REPORT = [
+    { par: 3, plan: ['кольцо в клетку 4,2', 'кольцо в клетку 2,2', 'кольцо в клетку 1,2'] },
+    { par: 4, plan: ['кольцо в клетку 2,4', 'кольцо в клетку 1,3', 'кольцо в клетку 2,0', 'кольцо в клетку 2,2'] },
+    { par: 3, plan: ['кольцо в клетку 1,4', 'кольцо в клетку 1,3', 'кольцо в клетку 0,2'] },
+    { par: 6, plan: ['кольцо в клетку 2,5', 'кольцо в клетку 2,4', 'кольцо в клетку 0,0', 'кольцо в клетку 2,2', 'кольцо в клетку 2,6', 'кольцо в клетку 2,5'] },
+    { par: 4, plan: ['кольцо в клетку 0,2', 'кольцо в клетку 2,4', 'кольцо в клетку 1,0', 'кольцо в клетку 2,2'] },
+    { par: 4, plan: ['кольцо в клетку 2,1', 'кольцо в клетку 2,1', 'кольцо в клетку 2,3', 'кольцо в клетку 2,2'] },
+  ];
+  const LOOK_MS = 500;                               // подсветку держали дольше — ход сделан после просмотра (подсказка замечена)
+  const now = () => Date.now();
+  const G = { level: 1, cur: SK.init(ALL[0]), ids: [], history: [], preview: null, look: null, pendingLook: 0, lostAt: null, anim: null, view: null, on: null, modal: false, ALL,
+    // журнал плейтеста — по уровню: время до первой победы, ходы, отмены (в том числе после провала), рестарты, провалы (какая капля и куда), подсказки
+    log: ALL.map((lv, i) => ({ n: i + 1, id: lv.id, loaded: false, moves: 0, movesAtWin: null, undos: 0, undosAfterFail: 0, restarts: 0, failN: 0, fails: [], looks: 0, firstLookMs: null, won: false, winMs: null, accumMs: 0, sinceMs: null, seq: [] })) };
+  G.ids = initialIds(G.cur);
+  // время уровня идёт, только когда страница видима и журнал не открыт
+  const active = () => (typeof document === 'undefined' || !document.hidden) && !G.modal;
+  const elapsed = r => r.accumMs + (r.sinceMs != null ? now() - r.sinceMs : 0);
+  const pause = r => { if (r.sinceMs != null) { r.accumMs += now() - r.sinceMs; r.sinceMs = null; } };
+  const resume = r => { if (r.sinceMs == null && active()) r.sinceMs = now(); };
+  G.pause = pause; G.resume = resume;
+  const emit = () => { if (G.on) G.on(); };
+
+  function state() {
+    const S = G.cur, watered = SK.score(S), n = total(S);
+    return { level: G.level, id: S.lv.id, map: S.lv.map.slice(), h: S.lv.h.slice(), R: S.lv.R, give: !!S.lv.give, intro: !!S.lv.intro,
+      ring: S.ring ? S.ring.slice() : null, drops: S.drops.map(d => d.slice()), ids: G.ids.slice(),
+      watered, total: n, score: watered + ' из ' + n, t: G.history.length, moves: G.history.length,
+      won: SK.won(S), lost: S.lost > 0, lostCount: S.lost, over: SK.over(S) };
+  }
+
+  function doStep(m, lookMs) {
+    if (typeof m !== 'string' || !SK.legal(G.cur).includes(m)) return state();
+    const prev = G.cur, prevIds = G.ids, r = G.log[G.level - 1];
+    const fate = track(prev, ringFor(prev, m));
+    const next = SK.apply(prev, m);                  // ход и такт — логика скелета
+    const ids = [], items = [];
+    fate.forEach((f, i) => { items.push({ id: prevIds[i], from: f.from, to: f.to, pond: f.pond }); if (!f.pond) ids.push(prevIds[i]); });
+    G.history.push({ S: prev, ids: prevIds, lostAt: G.lostAt });
+    G.cur = next; G.ids = ids; G.preview = null; G.look = null;
+    G.lostAt = null;
+    fate.forEach((f, i) => { if (f.pond) G.lostAt = { id: prevIds[i], cell: f.to.slice() }; });
+    if (G.view) G.view.animate(items, prev.ring, next.ring);
+    r.moves++; if (r.moves === 1) r.firstLookMs = lookMs;
+    if (lookMs >= LOOK_MS) r.looks++;
+    if (r.seq.length < 1000) r.seq.push((lookMs >= LOOK_MS ? '?' : '') + m + (next.lost > 0 ? '×' : SK.won(next) ? '✓' : ''));
+    if (next.lost > 0) { r.failN++; if (r.fails.length < 300) r.fails.push('капля ' + G.lostAt.id + ' → пруд ' + G.lostAt.cell.join(',') + ' (ход ' + r.moves + ')'); }
+    if (SK.won(next) && !r.won) { r.won = true; r.winMs = elapsed(r); r.movesAtWin = r.moves; }
+    emit(); return state();
+  }
+  function step(m) { const look = G.pendingLook || 0; G.pendingLook = 0; return doStep(m, look); }
+
+  function undo() {
+    const h = G.history.pop(); if (!h) return state();
+    const r = G.log[G.level - 1];
+    if (G.cur.lost > 0) r.undosAfterFail++;
+    r.undos++; if (r.seq.length < 1000) r.seq.push('⟲');
+    G.cur = h.S; G.ids = h.ids; G.lostAt = h.lostAt; G.preview = null; G.look = null; G.anim = null;
+    emit(); return state();
+  }
+  function restart() {
+    const r = G.log[G.level - 1];
+    if (G.history.length) { r.restarts++; if (r.seq.length < 1000) r.seq.push('⟳'); }
+    G.cur = SK.init(ALL[G.level - 1]); G.ids = initialIds(G.cur); G.history = []; G.preview = null; G.look = null; G.lostAt = null; G.anim = null;
+    emit(); return state();
+  }
+  function load(n) {
+    n = Math.max(1, Math.min(ALL.length, Math.floor(Number(n)) || 1));
+    const old = G.log[G.level - 1]; if (old.loaded) pause(old);
+    G.level = n; G.cur = SK.init(ALL[n - 1]); G.ids = initialIds(G.cur); G.history = []; G.preview = null; G.look = null; G.lostAt = null; G.anim = null;
+    const r = G.log[n - 1]; r.loaded = true; resume(r);
+    emit(); return state();
+  }
+
+  function journalText() {
+    const secs = ms => (Math.round(ms / 100) / 10) + ' с';
+    const L = ['Закон на цепи — журнал плейтеста, ' + new Date().toLocaleString('ru-RU')];
+    G.log.forEach(r => {
+      if (!r.loaded) { L.push('Уровень ' + r.n + ' «' + r.id + '»: не начат'); return; }
+      const head = r.won ? 'победа за ' + secs(r.winMs) + ' · ходов до победы ' + r.movesAtWin : 'победы нет · на уровне ' + secs(elapsed(r));
+      const look = r.firstLookMs === null ? 'первого хода не было'
+        : r.firstLookMs >= LOOK_MS ? 'замечена (подсветку держали ' + (r.firstLookMs / 1000).toFixed(1) + ' с до первого хода)'
+        : 'не замечена (первый ход без удержания подсветки, ' + r.firstLookMs + ' мс)';
+      L.push('Уровень ' + r.n + ' «' + r.id + '»: ' + head + ' · ходы ' + r.moves + ' · отмены ' + r.undos + ' (после провала ' + r.undosAfterFail + ') · рестарты ' + r.restarts +
+        ' · провалы: ' + (r.failN ? r.failN + ' — ' + r.fails.join('; ') + (r.failN > r.fails.length ? ' …' : '') : 'нет') +
+        ' · подсказки: подсветка досягаемости до первого хода — ' + look + '; ходов после просмотра подсветки (≥ ' + LOOK_MS / 1000 + ' с) ' + r.looks);
+      if (r.seq.length) L.push('  ' + r.seq.join(' '));
+    });
+    L.push('Пометки: x,y — кольцо в клетку · ждать — такт без перестановки · × капля в пруду · ✓ победа · ? ход после просмотра подсветки · ⟲ отмена · ⟳ заново');
+    return L.join('\n');
+  }
+
+  const H = {
+    load, state,
+    legal: () => SK.legal(G.cur),
+    step,
+    undo, restart,
+    // только для тестов, на игру не влияют
+    names: () => SK.legal(G.cur).map(m => ({ move: m, name: SK.moveName(m) })),
+    cellXY(m) { return G.view ? G.view.cellXY(m) : null; },
+    btnXY(label) { return G.view ? G.view.btnXY(label) : null; },
+    plan: () => REPORT[G.level - 1].plan.slice(),
+    journal: journalText,
+  };
+  window.LAW_ON_A_CHAIN = H;
+  G.log[0].loaded = true; resume(G.log[0]);
+  if (typeof document !== 'undefined') initUI(G, H);
+}
+
+// ===== Экран: canvas со спрайтами из assets.svg, предпросмотр, касания, кнопки, журнал =====
+function initUI(G, H) {
+  const $ = s => document.getElementById(s);
+  const board = $('board'), canvas = $('c'), ctx = canvas.getContext('2d');
+  const el = { undo: $('undo'), restart: $('restart'), next: $('next'), copy: $('copy'), lv: $('lv'), ov: $('ov'), jt: $('jt'), jn: $('jn'), close: $('close') };
+  const FONT = '-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
+  const INK = '#2f4641', MUTED = '#657b73', LAW = '#b66a3d', BLUE = '#486d75', GREEN = '#526b53', PALE = '#f4f6f0';
+  // координаты спрайтов — из комментария в начале assets.svg (лист 768 × 512, клетка 128)
+  const SHEET = { 'terrace-0': [0, 0], 'terrace-1': [128, 0], 'terrace-2': [256, 0], 'terrace-3': [384, 0], 'terrace-4': [512, 0], 'terrace-5': [640, 0], 'terrace-6': [0, 128],
+    'bed-empty': [128, 128], 'bed-full': [256, 128], pond: [384, 128], drop: [512, 128], 'drop-law': [640, 128], 'drop-lost': [0, 256], ring: [128, 256],
+    'axiom-tablet': [256, 256], 'chain-link': [384, 256], 'reach-tile': [512, 256], 'next-target': [640, 256], 'arrow-law': [0, 384], 'arrow-gravity': [128, 384],
+    stay: [256, 384], 'release-bed': [384, 384], complete: [512, 384], undo: [640, 384] };
+  // пока лист не загрузился — пятна того же смысла
+  const FALLBACK = { 'bed-empty': '#cbd5c9', 'bed-full': '#597b70', pond: '#6a97a0', drop: '#5e9bad', 'drop-law': '#5e9bad', 'drop-lost': '#4f8191', ring: LAW,
+    'reach-tile': LAW, 'next-target': INK, stay: '#657b73', 'release-bed': LAW, complete: '#4b715a', 'chain-link': LAW, 'axiom-tablet': '#f5f1e9' };
+  const img = new Image(); let ready = false;
+  img.onload = () => { ready = true; draw(); };
+  img.src = 'assets.svg';
+  let geo = null;
+
+  G.on = () => { layout(); syncButtons(); draw(); };
+  G.view = {
+    cellXY(m) {
+      if (!geo) return null;
+      const S = G.cur, p = m === 'ждать' ? S.ring : String(m).split(',').map(Number);
+      if (!p || !(p[0] >= 0 && p[1] >= 0 && p[0] < geo.cols && p[1] < geo.rows)) return null;
+      const r = canvas.getBoundingClientRect();
+      return [Math.round(r.left + canvas.clientLeft + window.scrollX + geo.ox + (p[0] + 0.5) * geo.c), Math.round(r.top + canvas.clientTop + window.scrollY + geo.oy + (p[1] + 0.5) * geo.c)];
+    },
+    btnXY(label) {
+      const b = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === label);
+      if (!b || b.disabled || !b.getClientRects().length) return null;
+      const r = b.getBoundingClientRect();
+      return [Math.round(r.left + window.scrollX + r.width / 2), Math.round(r.top + window.scrollY + r.height / 2)];
+    },
+    animate(items, fromRing, toRing) { G.anim = { t0: Date.now(), dur: 260, items, fromRing, toRing }; requestAnimationFrame(draw); },
+  };
+
+  // ---- геометрия: ширина, размер клетки, начало сада, строка состояния, табличка аксиомы ----
+  function layout() {
+    const lv = G.cur.lv, cols = lv.map[0].length, rows = lv.map.length;
+    const W = Math.max(280, Math.min(board.clientWidth - 2, 600));
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const pad = 14;
+    const c = Math.min(68, Math.floor((W - 2 * pad) / cols));
+    const gw = cols * c, ox = Math.round((W - gw) / 2);
+    const oy = 96;                                   // шапка: подпись сада и R · счёт «полито» и кольцо
+    const statusY = oy + rows * c + Math.round(c * 0.08) + 40;
+    const tabW = Math.min(W - 2 * pad, 290), tabX = Math.round((W - tabW) / 2), tabH = 52, tabY = statusY + 16;
+    let hs = 0, hn = 0; lv.map.forEach((row, y) => [...row].forEach((ch, x) => { if (SK.pass(lv, x, y)) { hs += SK.hh(lv, x, y); hn++; } }));
+    geo = { W, H: tabY + tabH + 14, c, ox, oy, cols, rows, statusY, tabX, tabY, tabW, tabH, hMean: hs / hn };
+    if (canvas.clientWidth !== W || canvas.clientHeight !== geo.H) {
+      canvas.style.width = W + 'px'; canvas.style.height = geo.H + 'px';
+      canvas.width = Math.round(W * dpr); canvas.height = Math.round(geo.H * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  // ---- примитивы ----
+  function rr(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r); ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h); ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r); ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath(); }
+  function text(s, x, y, o) {
+    o = o || {}; ctx.font = (o.weight || 400) + ' ' + o.size + 'px ' + FONT; ctx.textAlign = o.align || 'left'; ctx.textBaseline = o.baseline || 'alphabetic'; ctx.fillStyle = o.color || INK;
+    try { ctx.letterSpacing = o.spacing || '0px'; } catch (_) { /* без разрядки */ }
+    ctx.fillText(s, x, y);
+    try { ctx.letterSpacing = '0px'; } catch (_) { /* без разрядки */ }
+  }
+  function sprite(name, x, y, w, h) {
+    if (ready) { const s = SHEET[name]; ctx.drawImage(img, s[0], s[1], 128, 128, x, y, w, h); return; }
+    const f = FALLBACK[name]; if (!f) return;
+    ctx.fillStyle = f; ctx.globalAlpha = 0.5; rr(x + w * 0.15, y + h * 0.15, w * 0.7, h * 0.7, w * 0.2); ctx.fill(); ctx.globalAlpha = 1;
+  }
+  // левый верх клетки в пикселях (ниже — ниже), центр — для стрелок и меток
+  const cellX = x => geo.ox + x * geo.c;
+  const cellTop = (x, y) => [cellX(x), geo.oy + y * geo.c + (SK.pass(G.cur.lv, x, y) ? Math.max(-geo.c * 0.08, Math.min(geo.c * 0.08, (geo.hMean - SK.hh(G.cur.lv, x, y)) * geo.c * 0.03)) : 0)];
+
+  function arrow(a, b, color) {
+    const c = geo.c, ta = cellTop(a[0], a[1]), tb = cellTop(b[0], b[1]);
+    const sx = ta[0] + c * 0.5, sy = ta[1] + c * 0.27, tx = tb[0] + c * 0.5, ty = tb[1] + c * 0.5;
+    const dx = tx - sx, dy = ty - sy, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
+    const x0 = sx + ux * c * 0.22, y0 = sy + uy * c * 0.22, ex = tx - ux * c * 0.18, ey = ty - uy * c * 0.18, head = c * 0.11;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = PALE; ctx.lineWidth = Math.max(4, c * 0.1); ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(ex, ey); ctx.stroke();
+    ctx.strokeStyle = color; ctx.lineWidth = Math.max(2, c * 0.05); ctx.setLineDash([c * 0.08, c * 0.06]);
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(ex - ux * head * 0.5, ey - uy * head * 0.5); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(ex, ey);
+    ctx.lineTo(ex - ux * head - uy * head * 0.6, ey - uy * head + ux * head * 0.6); ctx.lineTo(ex - ux * head + uy * head * 0.6, ey - uy * head - ux * head * 0.6);
+    ctx.closePath(); ctx.fill();
+  }
+
+  // ---- отрисовка: шапка · сад · кольцо и досягаемость · предпросмотр · стрелки · цепь · состояние · табличка ----
+  function draw() {
+    if (!geo) return;
+    const S = G.cur, lv = S.lv, c = geo.c, W = geo.W;
+    ctx.clearRect(0, 0, W, geo.H);
+    // шаг капель — короткое скольжение после хода
+    const t = G.anim ? Math.min(1, (Date.now() - G.anim.t0) / G.anim.dur) : 1;
+    const ease = 1 - Math.pow(1 - t, 3);
+    if (G.anim && t >= 1) G.anim = null;
+    const moving = !!G.anim;
+    if (moving) requestAnimationFrame(draw);
+    const lerp = (a, b, k) => a + (b - a) * k;
+    const topOf = p => cellTop(p[0], p[1]);
+
+    text('ТЕРРАСНЫЙ САД', 22, 30, { size: 12, color: MUTED, spacing: '2px' });
+    text('R = ' + lv.R, W - 22, 31, { size: 15, weight: 650, align: 'right' });
+    text('Полито ' + SK.score(S) + ' из ' + S.lv.map.join('').split('').filter(ch => ch === 'F').length, 22, 64, { size: 21, weight: 600 });
+    text(S.ring ? 'Кольцо: ' + S.ring.join(',') : 'Кольца ещё нет', W - 22, 64, { size: 14, color: MUTED, align: 'right' });
+
+    // сценарий следующего такта: выбранная клетка, иначе — кольцо на месте («ждать»)
+    const target = G.preview ? ringFor(S, G.preview) : S.ring;
+    const fate = target && !moving && !SK.over(S) ? track(S, target) : [];   // в законченной партии стрелок нет
+    const full = new Set(S.drops.filter(d => SK.ch(lv.map, d[0], d[1]) === 'F').map(d => SK.kk(d[0], d[1])));
+
+    // 1. террасы и высоты
+    for (let y = 0; y < geo.rows; y++) for (let x = 0; x < geo.cols; x++) {
+      if (!SK.pass(lv, x, y)) continue;
+      const h = SK.hh(lv, x, y), p = cellTop(x, y);
+      sprite('terrace-' + Math.min(h, 6), p[0], p[1], c, c);
+      if (h > 6) { ctx.fillStyle = 'rgba(70,90,60,' + (0.12 * (h - 6)).toFixed(2) + ')'; rr(p[0] + c * 0.0625, p[1] + c * 0.0625, c * 0.875, c * 0.7, c * 0.11); ctx.fill(); }
+    }
+    for (let y = 0; y < geo.rows; y++) for (let x = 0; x < geo.cols; x++) {
+      if (!SK.pass(lv, x, y)) continue;
+      const p = cellTop(x, y);
+      text(String(SK.hh(lv, x, y)), p[0] + c * 0.1, p[1] + c * 0.29, { size: Math.round(c * 0.19), weight: 600, color: GREEN });
+    }
+    // 2. нынешняя досягаемость — тонкий сплошной контур; при выборе клетки та, что закроется, тускнеет
+    if (S.ring) for (let y = 0; y < geo.rows; y++) for (let x = 0; x < geo.cols; x++) {
+      if (!SK.pass(lv, x, y) || !reach(S, S.ring, x, y)) continue;
+      const p = cellTop(x, y);
+      ctx.strokeStyle = LAW; ctx.lineWidth = 1.2; ctx.globalAlpha = target && !reach(S, target, x, y) ? 0.22 : 0.6;
+      rr(p[0] + c * 0.075, p[1] + c * 0.075, c * 0.85, c * 0.69, c * 0.09); ctx.stroke(); ctx.globalAlpha = 1;
+    }
+    // 3. будущая досягаемость — пунктирные медные плитки
+    if (G.preview) for (let y = 0; y < geo.rows; y++) for (let x = 0; x < geo.cols; x++) {
+      if (!SK.pass(lv, x, y) || !reach(S, target, x, y)) continue;
+      const p = cellTop(x, y); sprite('reach-tile', p[0], p[1], c, c);
+    }
+    // 4. клумбы и пруд
+    for (let y = 0; y < geo.rows; y++) for (let x = 0; x < geo.cols; x++) {
+      const f = SK.ch(lv.map, x, y); if (f !== 'F' && f !== 'W') continue;
+      const p = cellTop(x, y);
+      if (f === 'F') sprite(full.has(SK.kk(x, y)) ? 'bed-full' : 'bed-empty', p[0] + c * 0.075, p[1] - c * 0.015, c * 0.85, c * 0.85);
+      else sprite('pond', p[0] + c * 0.04, p[1] + c * 0.07, c * 0.92, c * 0.92);
+    }
+    // 5. утонувшая капля — в пруду, куда она ушла
+    if (G.lostAt && !moving) { const p = cellTop(G.lostAt.cell[0], G.lostAt.cell[1]); sprite('drop-lost', p[0], p[1], c, c); }
+    // 6. кольцо
+    let ringPX = null;
+    if (S.ring) {
+      const b = topOf(S.ring), a = moving && G.anim.fromRing ? topOf(G.anim.fromRing) : b;
+      ringPX = moving && G.anim.fromRing ? [lerp(a[0], b[0], ease), lerp(a[1], b[1], ease)] : b;
+    }
+    if (ringPX) sprite('ring', ringPX[0] - c * 0.035, ringPX[1] - c * 0.01, c * 1.07, c * 1.07);
+    // 7. след «клумба отдаёт» — у полной клумбы, которую закон сейчас коснётся
+    if (target && lv.give && fate.length) for (let y = 0; y < geo.rows; y++) for (let x = 0; x < geo.cols; x++) {
+      if (SK.ch(lv.map, x, y) !== 'F' || !full.has(SK.kk(x, y)) || !reach(S, target, x, y)) continue;
+      const p = cellTop(x, y); sprite('release-bed', p[0] + c * 0.66, p[1] - c * 0.08, c * 0.36, c * 0.36);
+    }
+    // 8. капли; в законе — с медным пунктиром
+    const views = [];
+    if (moving) G.anim.items.forEach(it => { const a = topOf(it.from), b = it.to ? topOf(it.to) : a; views.push({ id: it.id, x: lerp(a[0], b[0], ease), y: lerp(a[1], b[1], ease), law: false }); });
+    else S.drops.forEach((d, i) => { const p = topOf(d); views.push({ id: G.ids[i], x: p[0], y: p[1], law: reach(S, target, d[0], d[1]) }); });
+    views.forEach(v => {
+      sprite(v.law ? 'drop-law' : 'drop', v.x + c * 0.09, v.y - c * 0.1, c * 0.81, c * 0.81);
+      ctx.beginPath(); ctx.arc(v.x + c * 0.8, v.y + c * 0.44, c * 0.125, 0, Math.PI * 2); ctx.fillStyle = PALE; ctx.fill(); ctx.strokeStyle = '#9aada4'; ctx.lineWidth = 0.8; ctx.stroke();
+      text(v.id, v.x + c * 0.8, v.y + c * 0.49, { size: Math.max(10, Math.round(c * 0.17)), weight: 650, align: 'center' });
+    });
+    // 9. уголки следующего нажатия
+    if (G.preview) { const [tx, ty] = G.preview === 'ждать' ? S.ring : G.preview.split(',').map(Number); const p = cellTop(tx, ty); sprite('next-target', p[0] - c * 0.015, p[1] - c * 0.015, c * 1.03, c * 1.03); }
+    // 10. стоянка (петля) и опасность (крест) — по сценарию следующего такта
+    if (!moving) fate.forEach(f => {
+      if (f.to) return;
+      const p = cellTop(f.from[0], f.from[1]);
+      if (f.bed) return;
+      sprite('stay', p[0] + c * 0.66, p[1] - c * 0.08, c * 0.36, c * 0.36);
+    });
+    if (!moving) fate.forEach(f => {
+      if (!f.pond) return;
+      const p = cellTop(f.from[0], f.from[1]); sprite('drop-lost', p[0] + c * 0.6, p[1] - c * 0.14, c * 0.5, c * 0.5);
+    });
+    // 11. стрелки следующего такта: медные — по закону, синие — по тяжести
+    if (!moving) fate.forEach(f => { if (f.to) arrow(f.from, f.to, f.law ? LAW : BLUE); });
+    // 12. цепь от кольца к табличке
+    const tabX = geo.tabX, tabY = geo.tabY, tabW = geo.tabW, tabH = geo.tabH;
+    if (ringPX) {
+      const sx = ringPX[0] + c * 0.82, sy = ringPX[1] + c * 0.7, ex = tabX + tabW - 18, ey = tabY + tabH / 2;
+      ctx.strokeStyle = LAW; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(sx, sy);
+      ctx.quadraticCurveTo(W - 10, sy + (ey - sy) * 0.35, ex, ey); ctx.stroke(); ctx.setLineDash([]);
+    }
+    // 13. строка состояния — на светлой плашке, чтобы цепь под ней не мешала
+    const sy0 = geo.statusY;
+    let label = null, big = true, icon = false;
+    if (S.lost > 0 && G.lostAt && !moving) label = 'Капля ' + G.lostAt.id + ' потеряна в пруду';
+    else if (SK.won(S)) { label = 'Все клумбы напоены'; icon = true; }
+    else if (!S.ring) { label = 'Сад ждёт первого нажатия'; big = false; }
+    if (label) {
+      ctx.font = (big ? '600 17px ' : '400 14px ') + FONT; const tw = ctx.measureText(label).width, iw = icon ? 34 : 0;
+      rr(W / 2 - (tw + iw) / 2 - 10, sy0 - (big ? 21 : 18), tw + iw + 20, big ? 29 : 25, 12); ctx.fillStyle = PALE; ctx.fill();
+      if (icon) sprite('complete', W / 2 - (tw + iw) / 2, sy0 - 20, 26, 26);
+      text(label, W / 2 + iw / 2, sy0, big ? { size: 17, weight: 600, align: 'center' } : { size: 14, color: MUTED, align: 'center' });
+    }
+    // 14. табличка аксиомы
+    rr(tabX, tabY, tabW, tabH, 13); ctx.fillStyle = '#f6f3ed'; ctx.fill(); ctx.strokeStyle = LAW; ctx.lineWidth = 1.5; ctx.stroke();
+    sprite('axiom-tablet', tabX + 6, tabY + 4, 42, 42);
+    sprite('chain-link', tabX + tabW - 34, tabY + tabH / 2 - 15, 30, 30);
+    text('ВОДА ТЕЧЁТ В ГОРУ', tabX + (tabW + 20) / 2, tabY + 22, { size: 16, weight: 650, color: LAW, align: 'center' });
+    text('аксиома, прикованная к кольцу', tabX + (tabW + 20) / 2, tabY + 40, { size: 12, color: LAW, align: 'center' });
+  }
+
+  function syncButtons() {
+    el.undo.disabled = !G.history.length;
+    el.next.classList.toggle('hidden', !(SK.won(G.cur) && G.level < G.ALL.length));
+    el.lv.textContent = 'Закон на цепи · уровень ' + G.level + ' из ' + G.ALL.length;
+  }
+
+  // ---- касания и клики: нажатие/наведение показывает предпросмотр, отпускание на той же клетке делает ход ----
+  let ptr = null;
+  function cellAt(e) {
+    if (!geo) return null;
+    const r = canvas.getBoundingClientRect();
+    const x = Math.floor((e.clientX - r.left - canvas.clientLeft - geo.ox) / geo.c), y = Math.floor((e.clientY - r.top - canvas.clientTop - geo.oy) / geo.c);
+    if (x < 0 || y < 0 || x >= geo.cols || y >= geo.rows || !SK.pass(G.cur.lv, x, y)) return null;
+    const mv = G.cur.ring && G.cur.ring[0] === x && G.cur.ring[1] === y ? 'ждать' : x + ',' + y;
+    return SK.legal(G.cur).includes(mv) ? mv : null;
+  }
+  function setPreview(mv) { if (G.preview === mv) return; G.preview = mv; G.look = mv ? { cell: mv, since: Date.now() } : null; draw(); }
+  canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.button !== 0) return; ptr = e.pointerId; try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* без захвата */ } setPreview(cellAt(e)); e.preventDefault(); });
+  canvas.addEventListener('pointermove', e => { if (ptr !== null && e.pointerId !== ptr) return; setPreview(cellAt(e)); });
+  canvas.addEventListener('pointerup', e => {
+    if (ptr !== e.pointerId) return; ptr = null;
+    const mv = cellAt(e); const look = mv && G.look && G.look.cell === mv ? Date.now() - G.look.since : 0;
+    setPreview(null); if (mv) { G.pendingLook = look; H.step(mv); } e.preventDefault();
+  });
+  canvas.addEventListener('pointercancel', e => { if (ptr === e.pointerId) ptr = null; setPreview(null); });
+  canvas.addEventListener('pointerleave', () => { if (ptr === null) setPreview(null); });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  el.undo.onclick = () => H.undo();
+  el.restart.onclick = () => H.restart();
+  el.next.onclick = () => H.load(G.level + 1);
+  el.close.onclick = closeJournal;
+  el.copy.onclick = openJournal;
+  function openJournal() {
+    const text = H.journal(), r = G.log[G.level - 1];
+    el.jt.value = text; G.modal = true; G.pause(r); el.ov.classList.remove('hidden');
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        el.jn.textContent = '';
+        navigator.clipboard.writeText(text).then(() => { el.jn.textContent = 'Журнал скопирован в буфер обмена.'; }, () => { el.jn.textContent = 'Не удалось скопировать автоматически — выделите текст и скопируйте вручную.'; });
+        return;
+      }
+      el.jt.focus(); el.jt.select(); el.jt.setSelectionRange(0, text.length);
+      el.jn.textContent = document.execCommand('copy') ? 'Журнал скопирован в буфер обмена.' : 'Выделите текст и скопируйте вручную.';
+    } catch (e) { el.jn.textContent = 'Выделите текст и скопируйте вручную.'; }
+  }
+  function closeJournal() { G.modal = false; el.ov.classList.add('hidden'); G.resume(G.log[G.level - 1]); }
+  document.addEventListener('visibilitychange', () => { const r = G.log[G.level - 1]; if (document.hidden) G.pause(r); else G.resume(r); });
+  window.addEventListener('resize', () => { layout(); draw(); });
+
+  layout(); syncButtons(); draw();
+}
+
+// запуск: после всех объявлений (в том числе в Node без document — там создаётся только хук)
+main();
+</script>
+
+<!-- Как играть / How to play: добавлено при выкладке на сайт игр -->
+<style>
+#htp-ov{position:fixed;inset:0;z-index:2147483000;background:rgba(40,50,55,.45);display:none;align-items:center;justify-content:center;padding:16px}
+#htp-ov.on{display:flex}
+#htp-card{background:#fffdf7;color:#2c3236;max-width:460px;width:100%;max-height:86vh;overflow:auto;border-radius:16px;padding:16px 18px 14px;box-shadow:0 10px 40px rgba(0,0,0,.25);font:16px/1.45 -apple-system,"Segoe UI",Roboto,sans-serif}
+#htp-card .htp-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px}
+#htp-card h2{margin:0;font-size:20px}
+#htp-card ul{margin:0;padding-left:20px}#htp-card li{margin:0 0 8px}
+#htp-card .htp-lang{flex:none;display:flex;border:1px solid #c9d3d6;border-radius:9px;overflow:hidden}
+#htp-card .htp-lang button{border:0;background:none;padding:3px 8px;font-family:inherit;font-size:13px;line-height:1.2;color:#5b6468;cursor:pointer}
+#htp-card .htp-lang button.cur{background:#3f6b57;color:#fff}
+#htp-card .htp-note{color:#6b7478;font-size:14px;margin:4px 0 0}
+#htp-card .htp-go{display:block;width:100%;margin-top:10px;padding:11px;border:0;border-radius:10px;background:#3f6b57;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+#htp-fixed{position:fixed;top:6px;left:50%;transform:translateX(-50%);z-index:2147482999;border:1px solid #c9d3d6;background:#fffdf7;color:#2c3236;border-radius:14px;padding:4px 12px;font:14px/1.2 -apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer}
+</style>
+<div id="htp-ov" role="dialog" aria-modal="true" aria-labelledby="htp-h"><div id="htp-card">
+<div class="htp-top"><h2 id="htp-h"></h2><div class="htp-lang"><button type="button" data-l="ru">RU</button><button type="button" data-l="en">EN</button></div></div>
+<ul id="htp-list"></ul><p class="htp-note" id="htp-note"></p><button class="htp-go" type="button" id="htp-go"></button></div></div>
+<script>
+(function(){
+  var T={"ru": {"title": "Как играть: Закон на цепи", "items": ["<b>Цель:</b> напоить все клумбы — в каждую должна прийти капля — и не упустить ни одной капли в пруд.", "<b>Ваш ход</b> — коснуться клетки: туда встаёт кольцо с законом «вода течёт в гору». Касание самого кольца — ход без перестановки.", "Сразу после этого капли под законом — в пределах <b>R</b> шагов от кольца (при R = 0 только капля прямо под ним) — переползают в самую высокую соседнюю клетку, а все остальные стекают в самую низкую. Высота клетки — число в её углу.", "Если самых высоких (или низких) соседей несколько — капля стоит. Капля, попавшая в клумбу, остаётся в ней; на некоторых уровнях полная клумба под законом отпускает каплю вверх.", "Капля в пруду — уровень не закрыть: отмените ход (сколько угодно раз)."], "note": "Сама игра пока только на русском.", "go": "Понятно, играть", "btn": "Как играть"}, "en": {"title": "How to play: Law on a Chain", "items": ["<b>Goal:</b> water every flowerbed — a drop must reach each one — and don't let a single drop into the pond.", "<b>Your move:</b> tap a cell — the ring with the law “water flows uphill” moves there. Tapping the ring itself is a move without moving it.", "Right after that, drops under the law — within <b>R</b> steps of the ring (with R = 0, only the drop right under it) — creep to the highest neighbouring cell, and all the others roll to the lowest. A cell's height is the number in its corner.", "If several neighbours are equally high (or low), the drop stays. A drop that enters a flowerbed stays there; on some levels a full bed under the law lets its drop go uphill.", "A drop in the pond means the level can't be finished: undo (as many times as you like)."], "note": "The game itself is in Russian for now; this card explains the rules.", "go": "Got it, play", "btn": "How to play"}}, SLUG='law-on-a-chain', FIXED=false, KEY='htp-seen:'+SLUG, ov=document.getElementById('htp-ov');
+  function get(k){try{return localStorage.getItem(k);}catch(e){return null;}} function set(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+  var q=(location.search.match(/[?&]lang=(ru|en)/)||[])[1];
+  var lang=q||get('games-lang')||((navigator.language||'').toLowerCase().indexOf('ru')===0?'ru':'en');
+  var b=document.createElement('button'); b.type='button';
+  function paint(){var t=T[lang];document.getElementById('htp-h').textContent=t.title;document.getElementById('htp-list').innerHTML=t.items.map(function(i){return '<li>'+i+'</li>';}).join('');
+    document.getElementById('htp-note').textContent=t.note;document.getElementById('htp-go').textContent=t.go;b.textContent=t.btn;
+    [].forEach.call(ov.querySelectorAll('.htp-lang button'),function(x){x.classList.toggle('cur',x.getAttribute('data-l')===lang);});}
+  function open(){paint();ov.classList.add('on');} function close(){ov.classList.remove('on');set(KEY,'1');}
+  [].forEach.call(ov.querySelectorAll('.htp-lang button'),function(x){x.addEventListener('click',function(){lang=x.getAttribute('data-l');set('games-lang',lang);paint();});});
+  document.getElementById('htp-go').addEventListener('click',close);
+  ov.addEventListener('click',function(e){if(e.target===ov)close();});
+  var copy=document.getElementById('copy');
+  if(copy&&copy.parentNode&&!FIXED){copy.insertAdjacentElement('beforebegin',b);} else {b.id='htp-fixed';document.body.appendChild(b);}
+  b.addEventListener('click',open); paint();
+  if(get(KEY)!=='1'&&!/[?&](selftest|level|test)=/.test(location.search))open();
+})();
+</script>
+</body>
+</html>

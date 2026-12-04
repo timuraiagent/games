@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="512" viewBox="0 0 768 512" role="img" aria-labelledby="atlas-title atlas-desc">
+<title id="atlas-title">Отрытая пора — 24 спрайта, ячейка 128 × 128</title>
+<desc id="atlas-desc">Четыре ряда по шесть ячеек. Прозрачный фон. Координаты и правила сборки внутри комментария.</desc>
+<!--
+ATLAS: season-behind-today | 768 x 512 px | cell 128 x 128 px | origin top-left.
+No padding. Bounds are [x,y,128,128]; centre [64,64] in each cell.
+Coordinate table: id | x | y | width | height | meaning
+sprite-stone | 0 | 0 | 128 | 128 | Камень
+sprite-today | 128 | 0 | 128 | 128 | Сегодня — солнечный зайчик
+sprite-today-next | 256 | 0 | 128 | 128 | Следующий камень сегодня
+sprite-bulb | 384 | 0 | 128 | 128 | Идущая луковица; метка накладывается отдельно
+sprite-soil-1 | 512 | 0 | 128 | 128 | Один слой, прозрачный разрез над луковицей
+sprite-soil-2 | 640 | 0 | 128 | 128 | Два слоя, два видимых среза
+sprite-soil-3 | 0 | 128 | 128 | 128 | Три слоя, три видимых среза
+sprite-dig-ready | 128 | 128 | 128 | 128 | Выкопка доступна
+sprite-walking-shadow | 256 | 128 | 128 | 128 | Занято идущей: выкопки нет
+sprite-bed-wait | 384 | 128 | 128 | 128 | Ждущая клумба; метка отдельным слоем
+sprite-bed-long | 512 | 128 | 128 | 128 | Долгая клумба, вытянутая грядка
+sprite-flower | 640 | 128 | 128 | 128 | Цветение; поверх ждущей клумбы
+sprite-bed-missed | 0 | 256 | 128 | 128 | Потерянная клумба
+sprite-season-last | 128 | 256 | 128 | 128 | Последний такт поры: контур и песочные часы
+sprite-step-arrow | 256 | 256 | 128 | 128 | Следующий шаг луковицы; поворот задаёт сборщик
+sprite-tap | 384 | 256 | 128 | 128 | Место следующего нажатия
+sprite-mark-a | 512 | 256 | 128 | 128 | Метка А: ромб
+sprite-mark-b | 640 | 256 | 128 | 128 | Метка Б: кольцо
+sprite-mark-c | 0 | 384 | 128 | 128 | Метка В: две параллельные линии
+sprite-mark-d | 128 | 384 | 128 | 128 | Метка Г: трилистник
+sprite-undo | 256 | 384 | 128 | 128 | Отменить; подпись словами обязательна
+sprite-restart | 384 | 384 | 128 | 128 | Заново; подпись словами обязательна
+sprite-bed-closed | 512 | 384 | 128 | 128 | Пора ушла; ещё не событие мимо
+sprite-exit | 640 | 384 | 128 | 128 | Сход с дорожки
+
+COLOR CONTRACT: #d29a43 and its pale tint #f4e5c8 mean ONLY today / today's next stone.
+Never use amber for legal digging, danger, flowers, success, taps, or decoration.
+Digging: green corner outline. Blocked: hatched shadow. Last season: graphite broken
+outline and hourglass. Spent season: grey hatch; missed bulb: wilt and cross.
+Identity: matching geometric mark on bulb and bed, independent of colour.
+LAYER ORDER: stone; shadow (if walking); bulb or today; identity mark.
+Buried cutaway: small bulb then soil-N at same origin; identity remains unobscured
+below soil. This is an informational cutaway, not an already excavated bulb.
+Bed: bed-wait or bed-long; matching mark; flower overlay after bloom.
+Season ticks are drawn by the renderer: 2 for ordinary, 4 for long; decrease as
+today passes the bed. bed-closed is not bed-missed: failure is checked on arrival.
+Controls: undo + label Отменить, restart + label Заново. No wait button.
+Export a symbol by its id or crop its documented 128 x 128 region; no grid or text
+is painted into the transparent sheet. The fixed rows and columns form the grid.
+-->
+<defs><symbol id="sprite-stone" viewBox="0 0 128 128"><title>Камень</title><ellipse cx="64" cy="91" rx="48" ry="14" fill="#354942" opacity=".09"/><path d="M22 52Q29 35 58 37L96 43Q115 51 111 73L105 89Q97 101 67 101L30 94Q14 86 17 70Z" fill="#e5ebe1" stroke="#96a696" stroke-width="3"/><path d="M28 58Q56 46 94 54M34 87L46 90" fill="none" stroke="#f6f7f0" stroke-width="4" stroke-linecap="round"/></symbol>
+<symbol id="sprite-today" viewBox="0 0 128 128"><title>Сегодня — солнечный зайчик</title><ellipse cx="64" cy="91" rx="38" ry="13" fill="#d29a43" opacity=".18"/><circle cx="64" cy="66" r="44" fill="#d29a43" opacity=".12"/><path d="M46 49Q26 10 37 9Q50 9 58 44M64 43Q68 5 79 9Q88 13 77 49" fill="#f4e5c8" stroke="#d29a43" stroke-width="4" stroke-linejoin="round"/><path d="M38 64Q39 43 62 43Q84 43 89 65Q106 67 101 82Q93 101 61 98Q31 97 29 81Q24 67 38 64Z" fill="#f4e5c8" stroke="#d29a43" stroke-width="4"/><path d="M44 77Q41 65 47 57" fill="none" stroke="#d29a43" stroke-width="3" stroke-linecap="round"/></symbol>
+<symbol id="sprite-today-next" viewBox="0 0 128 128"><title>Следующий камень сегодня</title><ellipse cx="64" cy="72" rx="46" ry="31" fill="none" stroke="#d29a43" stroke-width="3" stroke-dasharray="5 7"/><path d="M56 63L67 72L56 81M71 63L82 72L71 81" fill="none" stroke="#d29a43" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="sprite-bulb" viewBox="0 0 128 128"><title>Идущая луковица; метка накладывается отдельно</title><ellipse cx="64" cy="104" rx="29" ry="8" fill="#354942" opacity=".14"/><path d="M63 38Q56 14 39 16Q40 34 63 42Q69 17 88 18Q86 36 66 43" fill="#76917d" stroke="#526e5c" stroke-width="2.5"/><path d="M61 39Q51 54 42 65Q22 93 46 102Q63 110 83 102Q106 91 86 66Q75 52 68 39Z" fill="#e3dfd1" stroke="#68796d" stroke-width="3"/><path d="M60 48Q44 78 53 98M69 49Q83 78 75 98M55 107L51 114M66 108L66 116M76 105L81 112" fill="none" stroke="#96a08d" stroke-width="2.5" stroke-linecap="round"/></symbol>
+<symbol id="sprite-soil-1" viewBox="0 0 128 128"><title>Один слой, прозрачный разрез над луковицей</title><path d="M20 62Q38 46 61 53Q83 48 108 66L108 81Q85 66 61 70Q36 64 20 76Z" fill="#b8b9a5" fill-opacity=".82" stroke="#879580" stroke-width="2.5"/><path d="M26 66L38 65M78 62L91 65" stroke="#e5e8db" stroke-width="3" stroke-linecap="round"/></symbol>
+<symbol id="sprite-soil-2" viewBox="0 0 128 128"><title>Два слоя, два видимых среза</title><path d="M20 67Q40 48 63 57Q88 48 108 69L108 86Q86 68 61 74Q37 65 20 80Z" fill="#b8b9a5" fill-opacity=".8" stroke="#879580" stroke-width="2.5"/><path d="M21 46Q45 30 64 38Q86 29 107 48L108 64Q84 47 62 55Q39 47 20 61Z" fill="#cbd0ba" fill-opacity=".85" stroke="#879580" stroke-width="2.5"/></symbol>
+<symbol id="sprite-soil-3" viewBox="0 0 128 128"><title>Три слоя, три видимых среза</title><path d="M20 76Q40 60 63 67Q88 59 108 78L108 94Q86 79 61 85Q37 76 20 90Z" fill="#b8b9a5" fill-opacity=".8" stroke="#879580" stroke-width="2.5"/><path d="M20 51Q42 36 64 43Q87 34 108 54L108 71Q85 54 62 61Q37 53 20 67Z" fill="#c4c9b2" fill-opacity=".85" stroke="#879580" stroke-width="2.5"/><path d="M21 28Q44 13 64 21Q87 13 107 32L108 47Q84 31 62 38Q39 30 20 43Z" fill="#d2d6c2" fill-opacity=".9" stroke="#879580" stroke-width="2.5"/></symbol>
+<symbol id="sprite-dig-ready" viewBox="0 0 128 128"><title>Выкопка доступна</title><path d="M15 48L15 31L32 31M96 31L113 31L113 48M113 87L113 104L96 104M32 104L15 104L15 87" fill="none" stroke="#457368" stroke-width="4" stroke-linecap="round"/><path d="M55 103L64 112L73 103" fill="none" stroke="#457368" stroke-width="3" stroke-linecap="round"/></symbol>
+<symbol id="sprite-walking-shadow" viewBox="0 0 128 128"><title>Занято идущей: выкопки нет</title><ellipse cx="64" cy="74" rx="48" ry="30" fill="#354942" opacity=".19"/><path d="M24 76L49 51M36 92L77 51M61 98L99 60M88 94L108 74" stroke="#354942" stroke-width="3" opacity=".32" stroke-linecap="round"/></symbol>
+<symbol id="sprite-bed-wait" viewBox="0 0 128 128"><title>Ждущая клумба; метка отдельным слоем</title><path d="M19 60Q64 38 109 60L109 87Q64 109 19 87Z" fill="#d5decd" stroke="#6e8773" stroke-width="3"/><ellipse cx="64" cy="62" rx="45" ry="19" fill="#edf0e4" stroke="#6e8773" stroke-width="3"/><path d="M64 66L64 39M63 52Q41 51 43 39Q59 36 64 50M65 45Q66 29 83 31Q85 46 65 49" fill="#91a38a" stroke="#6e8773" stroke-width="2"/></symbol>
+<symbol id="sprite-bed-long" viewBox="0 0 128 128"><title>Долгая клумба, вытянутая грядка</title><path d="M7 57Q64 32 121 57L121 87Q64 112 7 87Z" fill="#d5decd" stroke="#6e8773" stroke-width="3"/><ellipse cx="64" cy="57" rx="57" ry="20" fill="#edf0e4" stroke="#6e8773" stroke-width="3"/><path d="M26 85L26 96M49 91L49 101M78 91L78 101M102 85L102 96M64 62L64 37M64 48Q46 46 46 34Q62 33 64 45M65 42Q70 26 84 30Q84 43 65 47" fill="#91a38a" stroke="#6e8773" stroke-width="2.5"/></symbol>
+<symbol id="sprite-flower" viewBox="0 0 128 128"><title>Цветение; поверх ждущей клумбы</title><path d="M64 94L64 46M63 82Q34 84 35 64Q55 63 63 77M65 70Q74 50 94 54Q90 76 65 79" fill="#76917d" stroke="#526e5c" stroke-width="3"/><path d="M64 44C39 47 30 23 46 20C43 1 68 2 71 20C88 5 106 24 88 35C105 51 82 66 73 49C63 67 43 58 48 45Z" fill="#e8e5f0" stroke="#77718e" stroke-width="3"/><circle cx="68" cy="34" r="8" fill="#b3b4c6" stroke="#77718e" stroke-width="2"/></symbol>
+<symbol id="sprite-bed-missed" viewBox="0 0 128 128"><title>Потерянная клумба</title><path d="M19 60Q64 38 109 60L109 87Q64 109 19 87Z" fill="#dce1d9" stroke="#8a958e" stroke-width="3"/><ellipse cx="64" cy="62" rx="45" ry="19" fill="#eef0ea" stroke="#8a958e" stroke-width="3"/><path d="M63 65L63 42Q63 27 78 34L83 44M48 66L78 89M78 66L48 89" fill="none" stroke="#7d837e" stroke-width="4" stroke-linecap="round"/></symbol>
+<symbol id="sprite-season-last" viewBox="0 0 128 128"><title>Последний такт поры: контур и песочные часы</title><path d="M12 41L12 21L32 21M96 21L116 21L116 41M116 87L116 107L96 107M32 107L12 107L12 87" fill="none" stroke="#354942" stroke-width="4" stroke-dasharray="5 4"/><path d="M94 41L113 41L98 63L113 83L94 83L109 63Z" fill="#f6f7f0" stroke="#354942" stroke-width="2.5"/></symbol>
+<symbol id="sprite-step-arrow" viewBox="0 0 128 128"><title>Следующий шаг луковицы; поворот задаёт сборщик</title><path d="M25 64L99 64M82 47L99 64L82 81" fill="none" stroke="#66796f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 5"/></symbol>
+<symbol id="sprite-tap" viewBox="0 0 128 128"><title>Место следующего нажатия</title><circle cx="64" cy="64" r="24" fill="#f6f7f0" fill-opacity=".7" stroke="#354942" stroke-width="3"/><circle cx="64" cy="64" r="8" fill="#354942"/><path d="M64 18L64 29M64 99L64 110M18 64L29 64M99 64L110 64" stroke="#354942" stroke-width="3" stroke-linecap="round"/></symbol>
+<symbol id="sprite-mark-a" viewBox="0 0 128 128"><title>Метка А: ромб</title><path d="M64 25L102 64L64 103L26 64Z" fill="#f6f7f0" stroke="#526e5c" stroke-width="8"/></symbol>
+<symbol id="sprite-mark-b" viewBox="0 0 128 128"><title>Метка Б: кольцо</title><circle cx="64" cy="64" r="36" fill="#f6f7f0" stroke="#77718e" stroke-width="9"/><circle cx="64" cy="64" r="13" fill="#77718e"/></symbol>
+<symbol id="sprite-mark-c" viewBox="0 0 128 128"><title>Метка В: две параллельные линии</title><rect x="26" y="24" width="76" height="80" rx="16" fill="#f6f7f0"/><path d="M47 34L47 94M81 34L81 94" stroke="#526e5c" stroke-width="11" stroke-linecap="round"/></symbol>
+<symbol id="sprite-mark-d" viewBox="0 0 128 128"><title>Метка Г: трилистник</title><path d="M64 64C24 64 23 23 47 25Q65 22 64 64C64 22 105 20 104 47Q104 66 64 64C104 65 96 107 72 101Q55 98 64 64Z" fill="#e8e5f0" stroke="#77718e" stroke-width="5"/></symbol>
+<symbol id="sprite-undo" viewBox="0 0 128 128"><title>Отменить; подпись словами обязательна</title><path d="M38 40L16 62L38 84M18 62L75 62Q108 62 108 89Q108 109 81 109" fill="none" stroke="#354942" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="sprite-restart" viewBox="0 0 128 128"><title>Заново; подпись словами обязательна</title><path d="M96 43A43 43 0 1 0 105 77M96 17L96 43L70 43" fill="none" stroke="#354942" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="sprite-bed-closed" viewBox="0 0 128 128"><title>Пора ушла; ещё не событие мимо</title><path d="M19 60Q64 38 109 60L109 87Q64 109 19 87Z" fill="#e1e5dc" stroke="#8a958e" stroke-width="3"/><ellipse cx="64" cy="62" rx="45" ry="19" fill="#eef0ea" stroke="#8a958e" stroke-width="3"/><path d="M29 58L48 49M31 73L79 49M51 78L99 54M81 77L102 66" stroke="#9ca69d" stroke-width="3"/><path d="M45 91L84 91" stroke="#7d837e" stroke-width="3"/></symbol>
+<symbol id="sprite-exit" viewBox="0 0 128 128"><title>Сход с дорожки</title><path d="M29 103L29 29Q64 7 99 29L99 103M20 103L108 103M45 65L82 65M68 51L82 65L68 79" fill="none" stroke="#8a9b8a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></symbol></defs>
+<use href="#sprite-stone" x="0" y="0" width="128" height="128" />
+<use href="#sprite-today" x="128" y="0" width="128" height="128" />
+<use href="#sprite-today-next" x="256" y="0" width="128" height="128" />
+<use href="#sprite-bulb" x="384" y="0" width="128" height="128" />
+<use href="#sprite-soil-1" x="512" y="0" width="128" height="128" />
+<use href="#sprite-soil-2" x="640" y="0" width="128" height="128" />
+<use href="#sprite-soil-3" x="0" y="128" width="128" height="128" />
+<use href="#sprite-dig-ready" x="128" y="128" width="128" height="128" />
+<use href="#sprite-walking-shadow" x="256" y="128" width="128" height="128" />
+<use href="#sprite-bed-wait" x="384" y="128" width="128" height="128" />
+<use href="#sprite-bed-long" x="512" y="128" width="128" height="128" />
+<use href="#sprite-flower" x="640" y="128" width="128" height="128" />
+<use href="#sprite-bed-missed" x="0" y="256" width="128" height="128" />
+<use href="#sprite-season-last" x="128" y="256" width="128" height="128" />
+<use href="#sprite-step-arrow" x="256" y="256" width="128" height="128" />
+<use href="#sprite-tap" x="384" y="256" width="128" height="128" />
+<use href="#sprite-mark-a" x="512" y="256" width="128" height="128" />
+<use href="#sprite-mark-b" x="640" y="256" width="128" height="128" />
+<use href="#sprite-mark-c" x="0" y="384" width="128" height="128" />
+<use href="#sprite-mark-d" x="128" y="384" width="128" height="128" />
+<use href="#sprite-undo" x="256" y="384" width="128" height="128" />
+<use href="#sprite-restart" x="384" y="384" width="128" height="128" />
+<use href="#sprite-bed-closed" x="512" y="384" width="128" height="128" />
+<use href="#sprite-exit" x="640" y="384" width="128" height="128" />
+</svg>

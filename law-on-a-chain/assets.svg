@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="512" viewBox="0 0 768 512" role="img" aria-labelledby="atlas-title atlas-desc">
+<title id="atlas-title">Закон на цепи — лист из 24 спрайтов</title>
+<desc id="atlas-desc">Шесть столбцов, четыре ряда. Ячейка 128 на 128 пикселей. Прозрачный фон. Медный цвет обозначает только закон.</desc>
+<!-- SPRITE COORDINATES: origin is top left; all rectangles are pixels.
+Atlas: 768 x 512. Grid: 6 columns x 4 rows. Cell: 128 x 128.
+Crop by x/y/w/h, or render a symbol by its id with a 128 x 128 viewport.
+00 | terrace-0        | x=  0 y=  0 w=128 h=128
+01 | terrace-1        | x=128 y=  0 w=128 h=128
+02 | terrace-2        | x=256 y=  0 w=128 h=128
+03 | terrace-3        | x=384 y=  0 w=128 h=128
+04 | terrace-4        | x=512 y=  0 w=128 h=128
+05 | terrace-5        | x=640 y=  0 w=128 h=128
+06 | terrace-6        | x=  0 y=128 w=128 h=128
+07 | bed-empty        | x=128 y=128 w=128 h=128
+08 | bed-full         | x=256 y=128 w=128 h=128
+09 | pond             | x=384 y=128 w=128 h=128
+10 | drop             | x=512 y=128 w=128 h=128
+11 | drop-law         | x=640 y=128 w=128 h=128
+12 | drop-lost        | x=  0 y=256 w=128 h=128
+13 | ring             | x=128 y=256 w=128 h=128
+14 | axiom-tablet     | x=256 y=256 w=128 h=128
+15 | chain-link       | x=384 y=256 w=128 h=128
+16 | reach-tile       | x=512 y=256 w=128 h=128
+17 | next-target      | x=640 y=256 w=128 h=128
+18 | arrow-law        | x=  0 y=384 w=128 h=128
+19 | arrow-gravity    | x=128 y=384 w=128 h=128
+20 | stay             | x=256 y=384 w=128 h=128
+21 | release-bed      | x=384 y=384 w=128 h=128
+22 | complete         | x=512 y=384 w=128 h=128
+23 | undo             | x=640 y=384 w=128 h=128
+Palette contract: copper #b66a3d and its pale tint #edd0b8 belong ONLY to
+law/ring/chain/axiom/reach/upward-by-law/release-by-law. Blue = water;
+sage = garden and completion; slate cross + ripples = lost, no red warning.
+All symbols fit their own cell. No fonts, images, filters, scripts or network resources.
+-->
+<defs>
+<symbol id="terrace-0" viewBox="0 0 128 128"><path d="M8 78H120V104Q120 114 110 114H18Q8 114 8 104Z" fill="#9eafa0"/><path d="M12 100H116M15 108H110" fill="none" stroke="#8fa292" stroke-width="2"/><rect x="8" y="8" width="112" height="90" rx="14" fill="#e3e9e0" stroke="#a5b79f" stroke-width="2"/><path d="M21 87H107" stroke="#b4c6af" stroke-width="2"/><path d="M18 28Q27 22 36 25M96 73L107 70" fill="none" stroke="#f4f6f0" stroke-width="3" stroke-linecap="round" opacity=".65"/></symbol>
+<symbol id="terrace-1" viewBox="0 0 128 128"><path d="M8 78H120V104Q120 114 110 114H18Q8 114 8 104Z" fill="#9eafa0"/><path d="M12 100H116M15 108H110" fill="none" stroke="#8fa292" stroke-width="2"/><rect x="8" y="8" width="112" height="90" rx="14" fill="#dce6d8" stroke="#a5b79f" stroke-width="2"/><path d="M21 87H107" stroke="#b4c6af" stroke-width="2"/><path d="M18 28Q27 22 36 25M96 73L107 70" fill="none" stroke="#f4f6f0" stroke-width="3" stroke-linecap="round" opacity=".65"/></symbol>
+<symbol id="terrace-2" viewBox="0 0 128 128"><path d="M8 78H120V104Q120 114 110 114H18Q8 114 8 104Z" fill="#9eafa0"/><path d="M12 100H116M15 108H110" fill="none" stroke="#8fa292" stroke-width="2"/><rect x="8" y="8" width="112" height="90" rx="14" fill="#d4e0ce" stroke="#a5b79f" stroke-width="2"/><path d="M21 87H107" stroke="#b4c6af" stroke-width="2"/><path d="M18 28Q27 22 36 25M96 73L107 70" fill="none" stroke="#f4f6f0" stroke-width="3" stroke-linecap="round" opacity=".65"/></symbol>
+<symbol id="terrace-3" viewBox="0 0 128 128"><path d="M8 78H120V104Q120 114 110 114H18Q8 114 8 104Z" fill="#9eafa0"/><path d="M12 100H116M15 108H110" fill="none" stroke="#8fa292" stroke-width="2"/><rect x="8" y="8" width="112" height="90" rx="14" fill="#cbd9c6" stroke="#a5b79f" stroke-width="2"/><path d="M21 87H107" stroke="#b4c6af" stroke-width="2"/><path d="M18 28Q27 22 36 25M96 73L107 70" fill="none" stroke="#f4f6f0" stroke-width="3" stroke-linecap="round" opacity=".65"/></symbol>
+<symbol id="terrace-4" viewBox="0 0 128 128"><path d="M8 78H120V104Q120 114 110 114H18Q8 114 8 104Z" fill="#9eafa0"/><path d="M12 100H116M15 108H110" fill="none" stroke="#8fa292" stroke-width="2"/><rect x="8" y="8" width="112" height="90" rx="14" fill="#c3d3bd" stroke="#a5b79f" stroke-width="2"/><path d="M21 87H107" stroke="#b4c6af" stroke-width="2"/><path d="M18 28Q27 22 36 25M96 73L107 70" fill="none" stroke="#f4f6f0" stroke-width="3" stroke-linecap="round" opacity=".65"/></symbol>
+<symbol id="terrace-5" viewBox="0 0 128 128"><path d="M8 78H120V104Q120 114 110 114H18Q8 114 8 104Z" fill="#9eafa0"/><path d="M12 100H116M15 108H110" fill="none" stroke="#8fa292" stroke-width="2"/><rect x="8" y="8" width="112" height="90" rx="14" fill="#baccb4" stroke="#a5b79f" stroke-width="2"/><path d="M21 87H107" stroke="#b4c6af" stroke-width="2"/><path d="M18 28Q27 22 36 25M96 73L107 70" fill="none" stroke="#f4f6f0" stroke-width="3" stroke-linecap="round" opacity=".65"/></symbol>
+<symbol id="terrace-6" viewBox="0 0 128 128"><path d="M8 78H120V104Q120 114 110 114H18Q8 114 8 104Z" fill="#9eafa0"/><path d="M12 100H116M15 108H110" fill="none" stroke="#8fa292" stroke-width="2"/><rect x="8" y="8" width="112" height="90" rx="14" fill="#b1c5aa" stroke="#a5b79f" stroke-width="2"/><path d="M21 87H107" stroke="#b4c6af" stroke-width="2"/><path d="M18 28Q27 22 36 25M96 73L107 70" fill="none" stroke="#f4f6f0" stroke-width="3" stroke-linecap="round" opacity=".65"/></symbol>
+<symbol id="bed-empty" viewBox="0 0 128 128"><rect x="17" y="37" width="94" height="64" rx="20" fill="#95a894"/><rect x="21" y="29" width="86" height="64" rx="18" fill="#cbd5c9" stroke="#6f876f" stroke-width="3"/><rect x="30" y="39" width="68" height="44" rx="12" fill="#667b65"/><path d="M43 75V56Q36 48 32 56M64 75V52Q72 44 78 52M85 75V61" fill="none" stroke="#aec3a1" stroke-width="4" stroke-linecap="round"/><ellipse cx="43" cy="52" rx="5" ry="8" fill="#b3a8bd"/><ellipse cx="84" cy="58" rx="5" ry="7" fill="#b3a8bd"/><path d="M33 90H95" stroke="#e9eee5" stroke-width="2"/></symbol>
+<symbol id="bed-full" viewBox="0 0 128 128"><rect x="17" y="37" width="94" height="64" rx="20" fill="#95a894"/><rect x="21" y="29" width="86" height="64" rx="18" fill="#cbd5c9" stroke="#6f876f" stroke-width="3"/><rect x="30" y="39" width="68" height="44" rx="12" fill="#597b70"/><path d="M35 75Q62 64 94 75" fill="none" stroke="#91bec2" stroke-width="5" stroke-linecap="round"/><path d="M41 72V39M64 71V29M87 72V42M41 59L33 51M64 52L74 43M87 60L96 52" fill="none" stroke="#a6bea0" stroke-width="4" stroke-linecap="round"/><path d="M36 26Q41 19 46 26V40H36ZM59 15Q64 8 69 15V30H59ZM82 30Q87 23 92 30V43H82Z" fill="#a89ab8"/><path d="M33 90H95" stroke="#e9eee5" stroke-width="2"/></symbol>
+<symbol id="pond" viewBox="0 0 128 128"><path d="M12 49Q16 22 47 25Q68 15 91 30Q120 37 116 70Q120 98 88 105Q57 119 31 100Q8 91 12 49Z" fill="#a6b6b1" stroke="#859c96" stroke-width="2"/><path d="M22 51Q29 30 51 35Q72 25 90 40Q109 44 106 68Q111 91 85 95Q61 107 39 92Q18 86 22 51Z" fill="#6a97a0"/><path d="M34 55Q60 44 90 55M29 71Q54 61 80 70M46 85Q73 77 93 82" fill="none" stroke="#afd0d1" stroke-width="3" stroke-linecap="round"/><path d="M18 39L29 31M93 101L103 94M17 82L23 87" stroke="#dce5dd" stroke-width="5" stroke-linecap="round"/></symbol>
+<symbol id="drop" viewBox="0 0 128 128"><ellipse cx="64" cy="99" rx="26" ry="7" fill="#345d65" opacity=".16"/><path d="M64 19C55 36 39 51 39 70C39 88 49 98 64 98C79 98 89 88 89 70C89 51 73 36 64 19Z" fill="#5e9bad" stroke="#3e7182" stroke-width="2.5"/><path d="M56 43Q47 55 48 66" fill="none" stroke="#d2e8e8" stroke-width="5" stroke-linecap="round"/></symbol>
+<symbol id="drop-law" viewBox="0 0 128 128"><ellipse cx="64" cy="73" rx="40" ry="37" fill="none" stroke="#b66a3d" stroke-width="3" stroke-dasharray="5 5"/><ellipse cx="64" cy="99" rx="26" ry="7" fill="#345d65" opacity=".16"/><path d="M64 19C55 36 39 51 39 70C39 88 49 98 64 98C79 98 89 88 89 70C89 51 73 36 64 19Z" fill="#5e9bad" stroke="#3e7182" stroke-width="2.5"/><path d="M56 43Q47 55 48 66" fill="none" stroke="#d2e8e8" stroke-width="5" stroke-linecap="round"/></symbol>
+<symbol id="drop-lost" viewBox="0 0 128 128"><ellipse cx="64" cy="83" rx="38" ry="14" fill="none" stroke="#c3dfe0" stroke-width="3"/><path d="M64 40Q48 60 48 71Q48 82 64 82Q80 82 80 71Q80 60 64 40Z" fill="#4f8191" opacity=".65"/><path d="M49 45L80 77M80 45L49 77" stroke="#2f4641" stroke-width="5" stroke-linecap="round"/></symbol>
+<symbol id="ring" viewBox="0 0 128 128"><ellipse cx="64" cy="82" rx="49" ry="26" fill="none" stroke="#b66a3d" stroke-width="8"/><ellipse cx="64" cy="80" rx="45" ry="23" fill="none" stroke="#edd0b8" stroke-width="2"/><path d="M103 91L118 105" stroke="#b66a3d" stroke-width="6" stroke-linecap="round"/></symbol>
+<symbol id="axiom-tablet" viewBox="0 0 128 128"><rect x="15" y="21" width="98" height="89" rx="16" fill="#f5f1e9" stroke="#b66a3d" stroke-width="3"/><circle cx="28" cy="34" r="4" fill="none" stroke="#b66a3d" stroke-width="2"/><path d="M37 54H77M37 67H69M37 80H66M89 89V49L79 59M89 49L99 59" fill="none" stroke="#b66a3d" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="chain-link" viewBox="0 0 128 128"><g fill="none" stroke="#b66a3d" stroke-width="5" transform="rotate(-30 64 64)"><rect x="14" y="50" width="48" height="28" rx="14"/><rect x="46" y="50" width="48" height="28" rx="14"/><rect x="78" y="50" width="36" height="28" rx="14"/></g></symbol>
+<symbol id="reach-tile" viewBox="0 0 128 128"><rect x="8" y="8" width="112" height="90" rx="14" fill="#b66a3d" fill-opacity=".15" stroke="#b66a3d" stroke-width="3" stroke-dasharray="7 5"/><path d="M19 79V64M19 64L13 70M19 64L25 70" fill="none" stroke="#b66a3d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="next-target" viewBox="0 0 128 128"><path d="M31 15H15V31M97 15H113V31M15 82V98H31M113 82V98H97" fill="none" stroke="#2f4641" stroke-width="4" stroke-linecap="round"/><circle cx="64" cy="57" r="15" fill="none" stroke="#2f4641" stroke-width="3" stroke-dasharray="3 5"/></symbol>
+<symbol id="arrow-law" viewBox="0 0 128 128"><path d="M64 107V24M43 45L64 24L85 45" fill="none" stroke="#b66a3d" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="arrow-gravity" viewBox="0 0 128 128"><path d="M64 21V104M43 83L64 104L85 83" fill="none" stroke="#486d75" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="stay" viewBox="0 0 128 128"><path d="M27 65Q27 29 64 29Q101 29 101 65Q101 101 64 101Q41 101 31 83M27 65L14 49M27 65L43 53" fill="none" stroke="#657b73" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M51 66H77" stroke="#657b73" stroke-width="6" stroke-linecap="round"/></symbol>
+<symbol id="release-bed" viewBox="0 0 128 128"><path d="M25 83V101H103V83M64 85V25M44 45L64 25L84 45" fill="none" stroke="#b66a3d" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="complete" viewBox="0 0 128 128"><path d="M31 99Q12 74 24 46M22 61Q9 49 18 36Q34 43 22 61M24 82Q9 74 14 60Q32 63 24 82M97 99Q116 74 104 46M106 61Q119 49 110 36Q94 43 106 61M104 82Q119 74 114 60Q96 63 104 82" fill="#91ac88"/><path d="M42 66L58 82L87 45" fill="none" stroke="#4b715a" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="undo" viewBox="0 0 128 128"><path d="M24 48H76Q107 48 107 77Q107 104 77 104H50M24 48L47 25M24 48L47 71" fill="none" stroke="#486d75" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</defs>
+<use href="#terrace-0" x="0" y="0" width="128" height="128"/>
+<use href="#terrace-1" x="128" y="0" width="128" height="128"/>
+<use href="#terrace-2" x="256" y="0" width="128" height="128"/>
+<use href="#terrace-3" x="384" y="0" width="128" height="128"/>
+<use href="#terrace-4" x="512" y="0" width="128" height="128"/>
+<use href="#terrace-5" x="640" y="0" width="128" height="128"/>
+<use href="#terrace-6" x="0" y="128" width="128" height="128"/>
+<use href="#bed-empty" x="128" y="128" width="128" height="128"/>
+<use href="#bed-full" x="256" y="128" width="128" height="128"/>
+<use href="#pond" x="384" y="128" width="128" height="128"/>
+<use href="#drop" x="512" y="128" width="128" height="128"/>
+<use href="#drop-law" x="640" y="128" width="128" height="128"/>
+<use href="#drop-lost" x="0" y="256" width="128" height="128"/>
+<use href="#ring" x="128" y="256" width="128" height="128"/>
+<use href="#axiom-tablet" x="256" y="256" width="128" height="128"/>
+<use href="#chain-link" x="384" y="256" width="128" height="128"/>
+<use href="#reach-tile" x="512" y="256" width="128" height="128"/>
+<use href="#next-target" x="640" y="256" width="128" height="128"/>
+<use href="#arrow-law" x="0" y="384" width="128" height="128"/>
+<use href="#arrow-gravity" x="128" y="384" width="128" height="128"/>
+<use href="#stay" x="256" y="384" width="128" height="128"/>
+<use href="#release-bed" x="384" y="384" width="128" height="128"/>
+<use href="#complete" x="512" y="384" width="128" height="128"/>
+<use href="#undo" x="640" y="384" width="128" height="128"/>
+</svg>
