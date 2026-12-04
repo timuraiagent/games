@@ -88,6 +88,7 @@
         <a href="#games"><span lang="ru">Игры</span><span lang="en">Games</span><b data-count="games"></b></a>
         <a href="#combined"><span lang="ru">Прототипы: несколько механик</span><span lang="en">Prototypes: several mechanics</span><b data-count="combined"></b></a>
         <a href="#mechanics"><span lang="ru">Прототипы: одна механика</span><span lang="en">Prototypes: one mechanic</span><b data-count="mechanics"></b></a>
+        <a href="#rejected"><span lang="ru">Отклонённые</span><span lang="en">Rejected</span><b data-count="rejected"></b></a>
       </nav>
     </div>
     <p class="intro">
@@ -187,12 +188,6 @@
         <p class="how"><b><span lang="ru">Как играть:</span><span lang="en">How to play:</span></b> <span lang="ru">ведите буксир по соседним клеткам — он подтягивает подарки, стоящие за ним на длине троса, а пойманный подарок дальше двигает только буксир. Доведите каждый подарок до пирса его цвета.</span><span lang="en">move the tug cell by cell — it pulls the gifts behind it within its tow line, and a caught gift is then moved only by the tug. Bring every gift to its pier.</span></p>
         <p class="tags"><span class="t"><span lang="ru">9 уровней</span><span lang="en">9 levels</span></span><span class="t"><span lang="ru">телефон</span><span lang="en">phone</span></span><span class="t"><span lang="ru">RU, правила RU / EN</span><span lang="en">RU, rules RU / EN</span></span></p>
       </a>
-      <a class="card" href="flurry-pull/">
-        <h2><span lang="ru">Подтянуть переполох</span><span lang="en">Pull the Flurry</span></h2>
-        <p><span lang="ru">Сад, воробьи и сердце переполоха, от которого все отпрыгивают.</span><span lang="en">A garden, sparrows, and a heart of the flurry that everything hops away from.</span></p>
-        <p class="how"><b><span lang="ru">Как играть:</span><span lang="en">How to play:</span></b> <span lang="ru">коснитесь клетки — все, кто рядом с сердцем на его ряду и столбце, отпрыгнут от него, а сердце шагнёт к нажатой клетке. Рассадите воробьёв по кустам их ленты.</span><span lang="en">tap a cell — everyone near the heart on its row and column hops away from it, and the heart steps toward your tap. Get each sparrow into its bush.</span></p>
-        <p class="tags"><span class="t"><span lang="ru">10 уровней</span><span lang="en">10 levels</span></span><span class="t"><span lang="ru">телефон</span><span lang="en">phone</span></span><span class="t"><span lang="ru">RU, правила RU / EN</span><span lang="en">RU, rules RU / EN</span></span></p>
-      </a>
       <a class="card" href="duckling-path/">
         <h2><span lang="ru">Дорожка для утят</span><span lang="en">Path for Ducklings</span></h2>
         <p><span lang="ru">Утята ходят только по дорожке, которую вы прокладываете.</span><span lang="en">Ducklings walk only along the path you lay.</span></p>
@@ -231,6 +226,19 @@
       </a>
       </div>
     </section>
+
+    <section id="rejected">
+      <h2><span lang="ru">Отклонённые</span><span lang="en">Rejected</span></h2>
+      <p><span lang="ru">Прототипы, которые мы попробовали и решили не развивать. Поиграть в них по-прежнему можно.</span><span lang="en">Prototypes we tried and decided not to take further. You can still play them.</span></p>
+      <div class="grid">
+      <a class="card" href="flurry-pull/">
+        <h2><span lang="ru">Подтянуть переполох</span><span lang="en">Pull the Flurry</span></h2>
+        <p><span lang="ru">Сад, воробьи и сердце переполоха, от которого все отпрыгивают.</span><span lang="en">A garden, sparrows, and a heart of the flurry that everything hops away from.</span></p>
+        <p class="how"><b><span lang="ru">Как играть:</span><span lang="en">How to play:</span></b> <span lang="ru">коснитесь клетки — все, кто рядом с сердцем на его ряду и столбце, отпрыгнут от него, а сердце шагнёт к нажатой клетке. Рассадите воробьёв по кустам их ленты.</span><span lang="en">tap a cell — everyone near the heart on its row and column hops away from it, and the heart steps toward your tap. Get each sparrow into its bush.</span></p>
+        <p class="tags"><span class="t"><span lang="ru">10 уровней</span><span lang="en">10 levels</span></span><span class="t"><span lang="ru">телефон</span><span lang="en">phone</span></span><span class="t"><span lang="ru">RU, правила RU / EN</span><span lang="en">RU, rules RU / EN</span></span></p>
+      </a>
+      </div>
+    </section>
   </main>
   <script>
     (function () {
@@ -262,7 +270,7 @@
         var pl = document.createElement('span'); pl.className = 'play'; pl.innerHTML = '<span lang="ru">Играть ▶</span><span lang="en">Play ▶</span>';
         row.appendChild(pl); a.appendChild(row);
       })(cards[j]);
-      var secs = ['games', 'combined', 'mechanics'];
+      var secs = ['games', 'combined', 'mechanics', 'rejected'];
       for (var k = 0; k < secs.length; k++) { var sec = document.getElementById(secs[k]), b = document.querySelector('[data-count="' + secs[k] + '"]');
         if (sec && b) b.textContent = sec.querySelectorAll('a.card').length; }
     })();
