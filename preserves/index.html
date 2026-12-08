@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Прототип</title>
+<!-- Страница с картинкой для человека (pipeline-game). Об игре ничего не знает: рисует то, что вернул
+     RULES.view, и по касанию предмета с полем move делает этот ход. Правила и уровни — те же файлы, что читают
+     боты. Дополнительные поля предмета, которые понимает страница (оболочка index.html их пропускает):
+     fill — цвет клетки; ring — цветная рамка внутри клетки; dots — цвета точек «что придёт следующим ходом»;
+     pips — число тёмных точек (срок); jar, flower — рисунок банки и цветка; у view: edges — плетни на границах,
+     orders — заказы. Тексты: RULES.NAME / NAME_EN, MECHANICS[].name_en / rule_en, why / why_en, LEGEND. -->
+<style>
+  :root { --ink:#1d2a3a; --soft:#5b6672; --paper:#f4efe6; --card:#fff; --acc:#c7772e; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; font:17px/1.45 -apple-system,system-ui,"Segoe UI",sans-serif; background:var(--paper); color:var(--ink); }
+  main { max-width:480px; margin:0 auto; padding:10px 12px 28px; }
+  .top { display:flex; align-items:center; gap:6px; }
+  nav { display:flex; flex-wrap:wrap; gap:5px; flex:1; }
+  nav button { width:32px; height:32px; border-radius:50%; border:2px solid #d8cdb8; background:#fff; font:600 14px/1 inherit; color:var(--soft); padding:0; }
+  nav button.cur { border-color:var(--acc); color:var(--ink); }
+  nav button.done { background:#e4f1dc; border-color:#9cc487; }
+  .pill { height:32px; border-radius:16px; border:2px solid #d8cdb8; background:#fff; font:600 14px/1 inherit; color:var(--soft); padding:0 11px; }
+  h1 { font-size:21px; margin:12px 0 2px; }
+  #hint { margin:0 0 8px; color:#3d4a59; min-height:2.9em; }
+  #hud { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 8px; } #hud span { background:#fff; border-radius:10px; padding:3px 10px; font-weight:600; box-shadow:0 1px 3px #0002; }
+  #board { display:block; width:100%; height:auto; border-radius:12px; background:#e9dfca; touch-action:manipulation; user-select:none; -webkit-user-select:none; }
+  .tap { cursor:pointer; }
+  .msg { min-height:3em; margin:8px 2px 4px; }
+  .msg b.win { color:#2e7d32; } .msg b.lose { color:#b23a2a; }
+  .row { display:flex; gap:8px; margin-top:6px; }
+  .row button { flex:1; height:46px; border-radius:12px; border:0; background:#fff; box-shadow:0 1px 4px #0002; font:600 16px/1 inherit; color:var(--ink); }
+  .row button.go { background:var(--acc); color:#fff; }
+  .row button:disabled { opacity:.4; }
+  #rules { background:var(--card); border-radius:12px; padding:12px 14px; margin-top:14px; box-shadow:0 1px 5px #0002; }
+  #rules h2 { font-size:17px; margin:0 0 4px; } #rules p { margin:.35em 0; } #rules .new { border-left:4px solid var(--acc); padding-left:9px; }
+  #legend { color:var(--soft); font-size:15px; margin-top:.5em; }
+  @keyframes pulse { 0%,100% { opacity:.25; } 50% { opacity:1; } }
+  .hintmark { animation:pulse 1s infinite; }
+  small { color:var(--soft); }
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><nav id="levels" aria-label="Уровни"></nav><button id="langBtn" class="pill">EN</button></div>
+  <h1 id="title"></h1>
+  <p id="hint"></p>
+  <div id="hud"></div>
+  <svg id="board" role="img"></svg>
+  <div class="msg" id="msg"></div>
+  <div class="row"><button id="undo"></button><button id="restart"></button><button id="help"></button></div>
+  <div class="row"><button id="next" class="go"></button></div>
+  <section id="rules"></section>
+  <p><small id="foot"></small></p>
+</main>
+<script src="levels.js"></script>
+<script src="rules.js"></script>
+<script>
+(function () {
+  'use strict';
+  const R = window.RULES, $ = id => document.getElementById(id), q = new URLSearchParams(location.search);
+  const LANG_KEY = 'pipeline-game:lang';
+  let LANG = (() => { const u = q.get('lang'); if (u === 'ru' || u === 'en') return u;
+    try { const s = localStorage.getItem(LANG_KEY); if (s === 'ru' || s === 'en') return s; } catch (e) { /* без хранилища */ }
+    return /^ru/i.test(navigator.language || '') ? 'ru' : 'en'; })();
+  const UI = {
+    ru: { undo: 'Отменить', restart: 'Заново', help: 'Подсказка', next: 'Следующий уровень', again: 'Сыграть ещё раз', level: 'Уровень', of: 'из',
+      win: 'Уровень пройден!', lose: 'Не вышло.', loseTail: ' Отмените ход или начните заново.', how: 'Как играть', newRule: 'Новое на этом уровне',
+      noHint: 'Отсюда уже не выиграть — отмените ход.', farHint: 'Подсказка для этого положения не нашлась.', all: 'Все уровни пройдены. Спасибо!',
+      foot: 'Прототип: одна идея, восемь уровней. Интересно, скучно или непонятно — скажите одним словом.', langBtn: 'EN' },
+    en: { undo: 'Undo', restart: 'Restart', help: 'Hint', next: 'Next level', again: 'Play again', level: 'Level', of: 'of',
+      win: 'Level complete!', lose: 'That did not work.', loseTail: ' Undo the move or restart.', how: 'How to play', newRule: 'New on this level',
+      noHint: 'This position cannot be won — undo a move.', farHint: 'No hint found for this position.', all: 'All levels complete. Thank you!',
+      foot: 'A prototype: one idea, eight levels. Fun, boring or unclear — one word is enough.', langBtn: 'RU' },
+  };
+  const t = k => UI[LANG][k], en = () => LANG === 'en';
+  const L = R.levels, offFor = lv => R.MECHANICS.slice(1).map(m => m.id).filter(m => !lv.uses.includes(m));
+  let li = Math.max(0, Math.min(L.length - 1, (+q.get('level') || 1) - 1)), S, hist = [], hintMove = null, note = '';
+  const done = new Set();
+
+  function start(i) { li = i; S = R.init(L[li], offFor(L[li])); hist = []; hintMove = null; note = ''; draw(); }
+  function play(m) { if (!R.legal(S).includes(m)) return; hist.push(S); S = R.apply(S, m); hintMove = null; note = ''; if (R.won(S)) done.add(li); draw(); }
+
+  // Подсказка: кратчайший путь к победе из текущего положения (обход в ширину теми же правилами).
+  function hint() {
+    const seen = new Map([[R.key(S), null]]), queue = [S], first = new Map();
+    for (let i = 0; i < queue.length && queue.length < 60000; i++) { const A = queue[i];
+      for (const m of R.legal(A)) { const B = R.apply(A, m), f = first.get(A) || m;
+        if (R.won(B)) return { move: f };
+        if (R.over(B)) continue; const k = R.key(B); if (seen.has(k)) continue; seen.set(k, 1); first.set(B, f); queue.push(B); } }
+    return { move: null, capped: queue.length >= 60000 };
+  }
+
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const C = 100;
+  function jar(x, y, j) {
+    const cx = x * C + 50, top = y * C + 26, w = 56, h = 62, lvl = Math.max(0.12, j.fill), fy = top + h - (h - 6) * lvl;
+    let s = `<rect x="${cx - w / 2}" y="${top}" width="${w}" height="${h}" rx="11" fill="#fdfcf8" stroke="#5b6672" stroke-width="3"/>`;
+    s += `<path d="M${cx - w / 2 + 3} ${fy} h${w - 6} v${top + h - 3 - fy - 8} q0 8 -8 8 h${-(w - 22)} q-8 0 -8 -8 z" fill="${j.color}"/>`;
+    s += `<rect x="${cx - 18}" y="${top - 12}" width="36" height="13" rx="3" fill="${j.sealed ? '#c7772e' : '#e9e2d2'}" stroke="#5b6672" stroke-width="2.5"/>`;
+    if (j.dead) s += `<path d="M${cx - 12} ${top + 22} l24 24 m0 -24 l-24 24" stroke="#3b2a1f" stroke-width="5" stroke-linecap="round"/>`;
+    if (j.ok) s += `<path d="M${cx - 13} ${top + 34} l9 10 l17 -20" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
+    if (j.iced) s += `<rect x="${cx - 30}" y="${top + h - 2}" width="60" height="13" rx="4" fill="#bfe3f5" stroke="#5b9bbd" stroke-width="2.5"/>`;
+    if (j.shield) s += `<circle cx="${cx + 25}" cy="${top + 6}" r="8" fill="#bfe3f5" stroke="#5b9bbd" stroke-width="2.5"/>`;
+    return s;
+  }
+  function flower(x, y, f) {
+    const cx = x * C + 50, cy = y * C + 44; let s = '';
+    const n = Math.max(5, f.size || 5);
+    f.petals.forEach((col, i) => { const a = -90 + i * 360 / n, px = cx + Math.cos(a * Math.PI / 180) * 22, py = cy + Math.sin(a * Math.PI / 180) * 22, last = i === f.petals.length - 1;
+      s += `<ellipse cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" rx="11" ry="16" transform="rotate(${(a + 90).toFixed(0)} ${px.toFixed(1)} ${py.toFixed(1)})" fill="${col}" stroke="${last ? '#1d2a3a' : '#fff'}" stroke-width="${last ? 3 : 1.5}"/>`; });
+    s += `<circle cx="${cx}" cy="${cy}" r="11" fill="${f.open ? '#f2c14e' : '#8fbf7a'}" stroke="#5b6672" stroke-width="2"/>`;
+    (f.next || []).slice(0, 4).forEach((col, i) => { s += `<circle cx="${x * C + 14 + i * 13}" cy="${y * C + 12}" r="${i ? 4.5 : 6}" fill="${col}" stroke="#1d2a3a" stroke-width="${i ? 1 : 2}"/>`; });
+    if (f.ribbon) s += `<rect x="${cx - 24}" y="${y * C + 82}" width="48" height="12" rx="3" fill="${f.ribbon}" stroke="${f.match ? '#2e7d32' : '#5b6672'}" stroke-width="${f.match ? 4 : 2}"/>`;
+    if (f.bad) s += `<path d="M${cx + 20} ${y * C + 80} l12 12 m0 -12 l-12 12" stroke="#b23a2a" stroke-width="4" stroke-linecap="round"/>`;
+    return s;
+  }
+  function draw() {
+    const V = R.view(S), lv = L[li], won = R.won(S), lost = !won && R.over(S), pad = 6, extra = V.orders ? 70 : 0;
+    document.documentElement.lang = LANG; document.title = en() ? (R.NAME_EN || R.NAME) : R.NAME;
+    $('langBtn').textContent = t('langBtn');
+    $('levels').innerHTML = L.map((x, i) => `<button data-i="${i}" class="${i === li ? 'cur' : ''} ${done.has(i) ? 'done' : ''}">${i + 1}</button>`).join('');
+    $('title').textContent = `${en() ? (R.NAME_EN || R.NAME) : R.NAME} · ${t('level').toLowerCase()} ${li + 1} ${t('of')} ${L.length}: ${en() ? (lv.title_en || lv.title) : lv.title}`;
+    $('hint').textContent = en() ? (lv.hint_en || lv.hint) : lv.hint;
+    let s = '';
+    for (const it of V.items) { const x = it.x * C, y = it.y * C;
+      if (it.tone === 'wall') continue;
+      s += `<g ${it.move && !won && !lost ? `class="tap" data-move="${esc(it.move)}"` : ''}>`;
+      s += `<rect x="${x + 2}" y="${y + 2}" width="${C - 4}" height="${C - 4}" rx="9" fill="${it.fill || '#f6efdf'}" stroke="#cdbf9f" stroke-width="2"/>`;
+      if (it.ring) s += `<rect x="${x + 11}" y="${y + 11}" width="${C - 22}" height="${C - 22}" rx="6" fill="none" stroke="${it.ring}" stroke-width="5" stroke-dasharray="9 7"/>`;
+      if (it.jar) s += jar(it.x, it.y, it.jar);
+      if (it.flower) s += flower(it.x, it.y, it.flower);
+      if (it.mark) s += `<text x="${x + 50}" y="${y + 66}" font-size="50" text-anchor="middle">${esc(it.mark)}</text>`;
+      if (it.pips) for (let k = 0; k < it.pips; k++) s += `<circle cx="${x + 50 + (k - (it.pips - 1) / 2) * 16}" cy="${y + 84}" r="6" fill="#1d2a3a"/>`;
+      if (it.dots) it.dots.forEach((col, k) => { s += `<circle cx="${x + 50 + (k - (it.dots.length - 1) / 2) * 24}" cy="${y + 50}" r="10" fill="${col}" stroke="#fff" stroke-width="3" opacity=".9"/>`; });
+      if (it.move && it.move === hintMove) s += `<rect class="hintmark" x="${x + 5}" y="${y + 5}" width="${C - 10}" height="${C - 10}" rx="8" fill="none" stroke="#1d2a3a" stroke-width="7"/>`;
+      s += '</g>'; }
+    for (const e of V.edges || []) { const x = e.x * C, y = e.y * C, vert = e.side === 'r';
+      const x1 = vert ? x + C : x, y1 = vert ? y : y + C, x2 = x + C, y2 = y + C, mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+      if (e.state === 'fence') s += `<line x1="${x1 + (vert ? 0 : 8)}" y1="${y1 + (vert ? 8 : 0)}" x2="${x2 - (vert ? 0 : 8)}" y2="${y2 - (vert ? 8 : 0)}" stroke="#7a5230" stroke-width="12" stroke-linecap="round"/>`;
+      else if (e.move && !won && !lost) s += `<g class="tap" data-move="${esc(e.move)}"><circle cx="${mx}" cy="${my}" r="34" fill="#fff" opacity="0"/><circle cx="${mx}" cy="${my}" r="13" fill="#fff" stroke="#7a5230" stroke-width="3" stroke-dasharray="5 4" opacity=".85"/>${e.move === hintMove ? `<circle class="hintmark" cx="${mx}" cy="${my}" r="20" fill="none" stroke="#1d2a3a" stroke-width="7"/>` : ''}</g>`; }
+    (V.orders || []).forEach((o, k) => { let ox = 14 + (V.orders.slice(0, k).reduce((a, b) => a + b.size, 0)) * 30 + k * 34; const oy = V.h * C + 22;
+      for (let j = 0; j < o.size; j++) s += `<rect x="${ox + j * 30}" y="${oy}" width="26" height="26" rx="4" fill="${o.done ? '#6dbb7a' : 'none'}" stroke="${o.now ? '#1d2a3a' : '#8a94a0'}" stroke-width="${o.now ? 4 : 2.5}"/>`; });
+    $('hud').innerHTML = (V.hud || []).map(h => `<span>${esc(en() ? (h.label_en || h.label) : h.label)}: ${esc(en() ? (h.value_en || h.value) : h.value)}</span>`).join('');
+    $('board').setAttribute('viewBox', `${-pad} ${-pad} ${V.w * C + pad * 2} ${V.h * C + pad * 2 + extra}`);
+    $('board').innerHTML = s;
+    $('msg').innerHTML = won ? `<b class="win">${t('win')}</b>${li === L.length - 1 ? ' ' + t('all') : ''}`
+      : lost ? `<b class="lose">${t('lose')}</b> ${esc(en() ? (R.why_en ? R.why_en(S) : R.why(S)) : R.why(S))}${t('loseTail')}` : esc(note);
+    $('undo').textContent = t('undo'); $('restart').textContent = t('restart'); $('help').textContent = t('help');
+    $('undo').disabled = !hist.length; $('help').disabled = won || lost;
+    $('next').textContent = li === L.length - 1 ? t('again') : t('next'); $('next').style.visibility = won ? 'visible' : 'hidden';
+    const act = [R.MECHANICS[0]].concat(R.MECHANICS.slice(1).filter(m => lv.uses.includes(m.id)));
+    const fresh = m => lv.intro && m !== R.MECHANICS[0] && !L.slice(0, li).some(p => p.uses.includes(m.id));
+    $('rules').innerHTML = `<h2>${t('how')}</h2>` + act.map(m => `<p class="${fresh(m) ? 'new' : ''}"><b>${esc(en() ? (m.name_en || m.name) : m.name)}.</b> ${esc(en() ? (m.rule_en || m.rule) : m.rule)}</p>`).join('')
+      + (R.LEGEND ? `<p id="legend">${esc(R.LEGEND[LANG] || R.LEGEND.ru)}</p>` : '');
+    $('foot').textContent = t('foot');
+  }
+  $('board').addEventListener('click', e => { const g = e.target.closest('[data-move]'); if (g) play(g.getAttribute('data-move')); });
+  $('levels').addEventListener('click', e => { const b = e.target.closest('button'); if (b) start(+b.dataset.i); });
+  $('undo').addEventListener('click', () => { if (hist.length) { S = hist.pop(); hintMove = null; note = ''; draw(); } });
+  $('restart').addEventListener('click', () => start(li));
+  $('next').addEventListener('click', () => start(li === L.length - 1 ? 0 : li + 1));
+  $('help').addEventListener('click', () => { const h = hint(); hintMove = h.move; note = h.move ? '' : t(h.capped ? 'farHint' : 'noHint'); draw(); });
+  $('langBtn').addEventListener('click', () => { LANG = LANG === 'ru' ? 'en' : 'ru'; try { localStorage.setItem(LANG_KEY, LANG); } catch (e) { /* выбор живёт до перезагрузки */ } draw(); });
+  start(li);
+
+  // Самопроверка страницы: ?selftest=1 проходит все уровни настоящими щелчками по подсказке и пишет итог в заголовок.
+  if (q.get('selftest')) { const out = [];
+    for (let i = 0; i < L.length; i++) { start(i); let n = 0;
+      while (!R.won(S) && n < 60) { const h = hint(); if (!h.move) break; const el = [...document.querySelectorAll('[data-move]')].find(g => g.getAttribute('data-move') === h.move);
+        if (!el) { out.push(`${L[i].id}: ход ${h.move} не нажимается`); break; } el.dispatchEvent(new MouseEvent('click', { bubbles: true })); n++; }
+      out.push(`${L[i].id}:${R.won(S) ? 'ok' : 'FAIL'}:${n}`); }
+    document.title = 'SELFTEST ' + out.join(' '); document.body.setAttribute('data-selftest', out.join(' ')); }
+})();
+</script>
+</body>
+</html>
